@@ -1,0 +1,25 @@
+{
+    "name": "stepiko/site-manager",
+    "description": "Production server and website management CLI",
+    "type": "project",
+    "require": {
+        "php": "^8.4",
+        "symfony/console": "^7.4",
+        "symfony/process": "^7.4",
+        "symfony/filesystem": "^7.4",
+        "symfony/yaml": "^7.4",
+        "symfony/lock": "^7.4",
+        "symfony/finder": "^7.4",
+        "twig/twig": "^3.0",
+        "monolog/monolog": "^3.0"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^12.0",
+        "phpstan/phpstan": "^2.0",
+        "friendsofphp/php-cs-fixer": "^3.0"
+    },
+    "license": ["proprietary"],
+    "config": {
+        "sort-packages": true
+    }
+}
