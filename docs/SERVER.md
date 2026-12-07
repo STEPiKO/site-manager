@@ -1,0 +1,3 @@
+# SERVER
+
+Production: Debian 13, 2 vCPU, RAM 2 GB, Swap 1 GB, диск 10 GB. Nginx 1.26.3; PHP 8.4.28 (Debian, default CLI), 8.5.13 (Sury с pinning); Composer /usr/local/bin/composer 2.11.3. MariaDB 11.8.9 на 127.0.0.1:3306. Redis 8.0.2: cache 6379, 128 MB, allkeys-lfu, без persistence; persistent 6380, 128 MB, noeviction, AOF everysec. Конфигурации /etc/redis/cache.conf, cache.acl, redis-persistent.conf, persistent.acl. Службы redis-server и redis-server@persistent. Установлены Certbot, nftables, Fail2ban, OpenNTPD, Logrotate, ACL, Zsh, Starship. Это заданный профиль, а не результат обследования. sandbox.test существует и должен импортироваться без пересоздания.

@@ -1,0 +1,4 @@
+domain: example.com
+driver: laravel
+php_version: '8.5'
+enabled: true

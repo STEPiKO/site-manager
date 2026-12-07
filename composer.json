@@ -21,5 +21,15 @@
     "license": ["proprietary"],
     "config": {
         "sort-packages": true
+    },
+    "autoload": {
+        "psr-4": {
+            "SiteManager\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "SiteManager\\Tests\\": "tests/"
+        }
     }
 }
