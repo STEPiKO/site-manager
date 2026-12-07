@@ -28,6 +28,30 @@ class ArtifactTests(unittest.TestCase):
                     a.unpack(self.archive(root, names), root/'out')
                 self.assertFalse((root/'out').exists())
 
+    def test_hidden_vendor_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            a.unpack(self.archive(root, [('vendor/psr/container/.gitignore', tarfile.REGTYPE)]), root/'out')
+            self.assertTrue((root/'out/vendor/psr/container/.gitignore').is_file())
+
+    def test_conflicts_and_security_diagnostics(self):
+        cases = [
+            [('src/x', tarfile.REGTYPE), ('src/x/y', tarfile.REGTYPE)],
+            [('src/x/y', tarfile.REGTYPE), ('src/x', tarfile.REGTYPE)],
+            [('/src/x', tarfile.REGTYPE)], [('src/x', tarfile.LNKTYPE)],
+            [('src/x', tarfile.FIFOTYPE)], [('vendor/.git/config', tarfile.REGTYPE)],
+            [('vendor/.env.local', tarfile.REGTYPE)], [('src/../x', tarfile.REGTYPE)],
+            [('src/bad\nname', tarfile.SYMTYPE)],
+        ]
+        for names in cases:
+            with self.subTest(names=names), tempfile.TemporaryDirectory() as tmp:
+                root = pathlib.Path(tmp)
+                with self.assertRaises(ValueError) as error:
+                    a.unpack(self.archive(root, names), root/'out')
+                self.assertIn('Archive member', str(error.exception))
+                self.assertNotIn('\n', str(error.exception))
+                self.assertFalse((root/'out').exists())
+
     def test_manifest_changes(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)

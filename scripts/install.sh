@@ -30,11 +30,11 @@ cd "$WORK/app"
 /usr/bin/php8.4 /usr/local/bin/composer check-platform-reqs --no-dev
 /usr/bin/php8.4 bin/server --version
 # Composer bin proxies не требуются установленному CLI.
-rm -rf vendor/bin
+# Сохраняем production vendor без удаления bin proxies.
 [[ -z $(find . -type l -print -quit) ]]
 paths=(bin src vendor composer.json composer.lock)
 for optional in resources config; do [[ ! -d $optional ]] || paths+=("$optional"); done
-tar --exclude=".git" --exclude=".env*" --exclude="tests" --exclude="test" --exclude=".*cache*" -cf "$WORK/bundle.tar" "${paths[@]}"
+tar --exclude='.git' --exclude='.env*' --exclude='bin/.*' --exclude='src/.*' --exclude='config/.*' --exclude='resources/.*' --exclude='src/tests' --exclude='src/test' --exclude='*/__pycache__' -cf "$WORK/bundle.tar" "${paths[@]}"
 BUILD
 
 # Ограниченный снимок потока; доверие к web не заменяется проверкой структуры.

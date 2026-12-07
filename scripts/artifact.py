@@ -30,16 +30,38 @@ def unpack(archive, destination):
         seen, members, size = set(), [], 0
         for item in tar:
             path = pathlib.PurePosixPath(item.name)
-            if (not path.parts or path.parts[0] not in ROOTS or path.is_absolute()
-                    or '..' in path.parts or any(x.startswith('.') for x in path.parts)
-                    or any(x in {'tests', 'test', '__pycache__'} for x in path.parts)
-                    or str(path) in seen or not (item.isfile() or item.isdir())):
-                raise ValueError('Unsafe archive')
+            def reject(reason):
+                raise ValueError(f'Archive member {ascii(item.name)}: {reason}')
+            if path.is_absolute():
+                reject('absolute path')
+            if '..' in path.parts:
+                reject('path traversal')
+            if not path.parts or path.parts[0] not in ROOTS:
+                reject('root is not allowed')
+            if any(x == '.git' or x.startswith('.env') for x in path.parts):
+                reject('Git metadata or environment secret')
+            if not (item.isfile() or item.isdir()):
+                reject('links and special files are forbidden')
+            if str(path) in seen:
+                reject('duplicate path')
+            if item.size < 0:
+                reject('negative size')
+            if path.parts[0] in {'composer.json', 'composer.lock'}:
+                if len(path.parts) != 1 or not item.isfile():
+                    reject('root must be a regular file')
+            elif len(path.parts) == 1 and not item.isdir():
+                reject('root must be a directory')
             seen.add(str(path))
             size += item.size
             members.append(item)
             if len(members) > 50000 or size > LIMIT:
-                raise ValueError('Expanded archive too large')
+                reject('expanded size or member count limit exceeded')
+        # Проверяем весь граф путей до создания первого файла.
+        types = {pathlib.PurePosixPath(item.name): item.isdir() for item in members}
+        for item in members:
+            path = pathlib.PurePosixPath(item.name)
+            if any(parent in types and not types[parent] for parent in path.parents):
+                raise ValueError(f'Archive member {ascii(item.name)}: parent is a regular file')
         destination.mkdir(mode=0o755)
         for item in members:
             target = destination / item.name

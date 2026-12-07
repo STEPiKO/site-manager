@@ -28,3 +28,11 @@
 Исправлены PATH, pipefail, наследование flock, update без двойной блокировки, проверки типов/маркеров и обязательных файлов. Запрет root перенесён в PHP entrypoints; sed-инъекция удалена. Rollback executable. Retention оставляет current/previous/один дополнительный release, неизвестные объекты не удаляет; uninstall проверяет их заранее. Git ignore Python/PHP-CS-Fixer кешей подтверждён.
 
 Проверки: Python — 11 тестов успешно; каждый scripts/*.sh проверен отдельным bash -n; make check PHP_VERSION=8.4 с macOS Host — 12 тестов/33 assertions, PHPStan и PHP-CS-Fixer успешно. Реальные установка/удаление и аварийные сценарии на Debian VM не выполнялись; это остаётся следующим действием. Manifest не доказывает происхождение кода.
+
+## Исправление production bundle
+
+В Laradock воспроизведена ошибка после установки 17 production-зависимостей из composer.lock во временный каталог. Первый отклонённый объект: `vendor/psr/container/.gitignore`; причиной был общий запрет скрытых компонентов пути. Рабочий vendor не изменялся.
+
+Security policy теперь разрешает обычные скрытые файлы, но запрещает .git, .env*, абсолютные пути, traversal, ссылки, специальные файлы, дубликаты и конфликты file/directory. Сохраняются ограничения корней, размеров и числа записей. Ошибки содержат экранированное имя и причину. Packaging исключает служебные файлы проекта отдельно; vendor/bin и обычные vendor dotfiles сохраняются.
+
+Добавлен `make test-bundle PHP_VERSION=8.4`: реальный composer install --no-dev во временном каталоге, сборка/распаковка, required/record/verify, обе CLI --version и проверка JSON. Проверки: 13 Python-тестов, интеграционный тест успешно, отдельные shell syntax checks успешно, make check PHP_VERSION=8.4 — PHPUnit 12/33, PHPStan и PHP-CS-Fixer успешно. Production не изменялся. Модель доверия manifest неизменна; установка и атомарное переключение на Debian VM остаются отдельной проверкой.
