@@ -5,35 +5,42 @@
 
 ## Установка read-only версии на Debian 13
 
-Предварительно нужны PHP 8.4 CLI с расширениями зависимостей, Composer `/usr/local/bin/composer`, Git, Python 3, util-linux (flock/runuser), tar. Скрипты пакеты не устанавливают. Рабочая копия принадлежит web. Выберите и проверьте конкретный commit из доверенного репозитория; проверка origin не заменяет проверку кода. Установщик не выполняет Git pull.
+Только утилита использует `/opt/site-manager/releases/<sha>`, `current` и `previous`. Сайты сохраняют один Git working copy. Ссылки переключаются атомарно через rename в /opt/site-manager. Пара current/previous не является единой транзакцией при аварийном завершении процесса.
 
-От пользователя web:
+Приватный репозиторий использует заранее настроенный read-only Deploy Key и SSH alias github-site-manager. Ключи установщик не создаёт. От web:
 
 ```sh
 mkdir -p /var/www/web/tools
 cd /var/www/web/tools
-git clone https://github.com/STEPiKO/site-manager.git
+git clone git@github-site-manager:STEPiKO/site-manager.git
 cd site-manager
 git log -1 --format=%H
 ```
 
-При существующей рабочей копии пропустите clone. Изменения этого этапа должны быть предварительно закоммичены и доставлены в репозиторий выбранным вами способом. Незакоммиченные файлы не устанавливаются.
+Существующий origin должен быть ровно `git@github-site-manager:STEPiKO/site-manager.git`. Выберите проверенный 40-символьный commit. Незакоммиченные файлы не устанавливаются. Требуются PHP 8.4 с posix и расширениями зависимостей, Composer /usr/local/bin/composer, Python 3, Git, tar, flock/runuser; пакеты автоматически не устанавливаются.
 
-Проверьте scripts/install.sh, update.sh, uninstall.sh выбранного commit. Из доверенной root-сессии перенесите проверенные скрипты в root-owned каталог `/root/site-manager-installer` (0755, файлы 0700). Не запускайте sudo непосредственно для изменяемого web скрипта. В командах ниже замените `TRUSTED_40_CHARACTER_COMMIT_SHA` на проверенный SHA:
+Из доверенной root-сессии создайте `/root/site-manager-installer` (0755). После независимого просмотра выбранного commit перенесите туда install.sh, update.sh, rollback.sh, uninstall.sh, common.sh и artifact.py. Все файлы должны принадлежать root, быть обычными файлами с режимом 0700. Не выполняйте sudo для скриптов из web working copy. Общий модуль загружается только по фиксированному доверенному пути.
 
 ```sh
-# root: после проверки и переноса скриптов
-bash /root/site-manager-installer/install.sh TRUSTED_40_CHARACTER_COMMIT_SHA
-# web: проверка установленной версии
-/usr/local/bin/server info --json
-/usr/local/bin/site discover --json
-/usr/local/bin/site inspect sandbox.test --json
+# root: SHA заменить на выбранный проверенный commit
+bash /root/site-manager-installer/install.sh SHA
+bash /root/site-manager-installer/update.sh SHA
+bash /root/site-manager-installer/rollback.sh
+# web
+server info --json
+site inspect sandbox.test --json
+# root: конфигурации, runtime и logs сохраняются
+bash /root/site-manager-installer/uninstall.sh
 ```
 
-Обновление: web самостоятельно получает нужный commit через Git; root запускает `bash /root/site-manager-installer/update.sh TRUSTED_40_CHARACTER_COMMIT_SHA`. Composer install из lock, без plugins/scripts, выполняется от web. Приложение при сборке проверяется от web, затем переносится в root-owned `/opt/site-manager`. Все файлы архива проверяются: ссылки и специальные файлы запрещены. Предыдущая установка сохраняется в `/opt/site-manager.previous`; переключение двух каталогов имеет короткое окно недоступности и не является атомарным. Ошибка сборки не затрагивает установленную версию.
+Git/Composer и проверки автозагрузчика, двух entrypoints, platform requirements и JSON выполняются от web до активации. Используется PHP 8.4. Ошибка проверки не переключает current. Повторный SHA допустим только при совпадении manifest. Rollback не собирает код и меняет current на проверенную previous, сохраняя обратное переключение. Старые release-каталоги автоматически не очищаются.
 
-Конфигурация `/etc/site-manager/config.yaml` создаётся только при отсутствии; существующие конфигурации не переписываются. Runtime `/var/lib/site-manager`, журнал `/var/log/site-manager`. CLI продолжает писать журнал в stderr: автоматическое перенаправление в файл не настраивается.
+Архив ограничен 512 MiB, 50000 записями и 512 MiB распакованных данных. Разрешены bin, src, vendor, resources, config, composer.json и composer.lock; запрещены дубликаты, ссылки, специальные файлы, скрытые пути и тесты. Владельцы и права архива не наследуются. Root создаёт SHA-256 manifest после фиксации снимка; дальнейшие проверки обнаруживают изменение файлов. Manifest не является подписью и не доказывает соответствие выбранному commit: web и цепочка Composer остаются доверенными участниками сборки. Независимая аттестация артефакта пока отсутствует.
 
-Удаление: `bash /root/site-manager-installer/uninstall.sh`. Удаляются приложение, предыдущая версия и только принадлежащие установке symlink-точки входа; конфигурации, runtime и журналы сохраняются. Установка и удаление требуют окна обслуживания. Скрипты не запускают приложение от root и не меняют сервисные конфигурации.
+Запуск установленного PHP от root запрещён политикой, стандартные entrypoints дополнительно проверяют euid. Это не sandbox против вредоносного кода или root, намеренно обходящего entrypoint. Привилегированных операций приложение не предоставляет. Не подключайте vendor/autoload.php установленной сборки в root-процесс.
 
-Установка проверена статически, но ещё не испытана на отдельной Debian 13 VM. Не считать shell syntax check интеграционным тестом установки. Права web определяют доступность диагностики; не повышайте привилегии CLI автоматически ради чтения закрытых файлов.
+Старый layout /opt/site-manager без маркера v2 отклоняется, автоматической миграции нет. Неизвестные каталоги не удаляются. Конфигурации Nginx/PHP/БД/SSH/firewall не меняются. Журнал CLI остаётся в stderr. Реальное испытание установки и аварийных сценариев на отдельной Debian 13 VM ещё необходимо.
+
+Финальные ограничения установщика: общий PATH задаётся до внешних команд, fd блокировки закрыт во всех web-процессах, BUILD/CHECK используют pipefail. Update передаёт управление install без отдельного захвата flock. Проверяются типы и права доверенных файлов, маркеров и обязательные файлы приложения. Запрет root находится непосредственно в bin/server и bin/site; локальные проверки запускаются от laradock.
+
+После успешной новой активации сохраняются current, previous и одна дополнительная проверенная версия (детерминированный выбор по SHA, не по дате). Любой неизвестный объект блокирует очистку; активная и предыдущая версии не удаляются. Uninstall проверяет весь набор объектов до начала удаления. Manifest использует потоковый SHA-256 и исключает только собственный корневой файл. Модель доверия сборки остаётся прежней.

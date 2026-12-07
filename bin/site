@@ -1,5 +1,9 @@
-#!/usr/bin/env php
+#!/usr/bin/php8.4
 <?php
 declare(strict_types=1);
+if (!function_exists('posix_geteuid') || posix_geteuid() === 0) {
+    fwrite(STDERR, "Root execution is forbidden\n");
+    exit(1);
+}
 require dirname(__DIR__).'/vendor/autoload.php';
 exit(\SiteManager\Application\CliFactory::create('site')->run());

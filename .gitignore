@@ -9,3 +9,11 @@
 /build/
 .DS_Store
 *.log
+
+.php-cs-fixer.cache
+
+__pycache__/
+
+*.py[cod]
+
+.pytest_cache/
