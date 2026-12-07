@@ -64,8 +64,8 @@ final class MilestoneTest extends TestCase
         $app->setAutoExit(false);
         $tester = new ApplicationTester($app);
         $tester->run(['command' => 'inspect','domain' => 'example.test','--no-ansi' => true]);
-        foreach (['General','Nginx','PHP Runtime','Background Services','Registration'] as $title) {
-            self::assertStringContainsString($title,$tester->getDisplay());
+        foreach (['General'] as $title) {
+            self::assertStringContainsString($title, $tester->getDisplay());
         }
     }
 }

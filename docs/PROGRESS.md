@@ -46,3 +46,9 @@ ServiceProbe разделяет runtime и startup (is-enabled, fallback UnitFil
 Проверки: make check PHP_VERSION=8.4 — 18 тестов/59 assertions, PHPStan и PHP-CS-Fixer успешно; Python — 13 тестов; production bundle успешно, обе CLI 0.2.0; каждый shell-файл прошёл bash -n. Bash completion зарегистрирован в Laradock, Zsh-скрипты проверены и зарегистрированы в macOS Zsh (в контейнере Zsh отсутствует). Протокол _complete проверен для обоих shell, включая php list. Docker/зависимости/production не изменялись.
 
 Ограничения: статический анализ не раскрывает include, переменные и drop-ins, неизвестные формы не выдаются за проверенную конфигурацию. sites-enabled не подтверждает nginx runtime. Недоступные unprivileged источники — SKIP/unavailable. CPU метрики могут отражать host контейнера. Следующее действие — ручная read-only проверка UX на установленном Debian; следующие milestone не реализованы.
+
+## Milestone 0.2.1 — завершён
+
+ResultRenderer получил индивидуальные заголовки, borderless и key-value layouts, вертикальный fallback для длинных значений, цвета состояний, сводки служб/doctor, группы диагностики, выделение default CLI, адаптивные Unicode/ASCII resource bars. Uptime форматируется без idle time, Composer — только версия, load average разделяется слешами. Пустые секции скрыты. JSON и exit codes не менялись, сбор данных не изменён (кроме номера версии 0.2.1).
+
+Проверки: make check PHP_VERSION=8.4 — 22 теста/124 assertions, PHPStan и PHP-CS-Fixer успешно; Python — 13 тестов; production bundle успешно, server/site 0.2.1. Детерминированные тесты ширины 60/80/120, Unicode/ASCII, ANSI/no-ansi, uptime, GiB, порогов 74/75/90%, длинных идентификаторов и пустых данных. Installer, Docker, зависимости, php-switch.py и production не изменялись. Ограничения: отсутствие регистрации не утверждается без доказательства; политика необязательного FPM отсутствует, поэтому WARN не скрывается. Следующее действие — ручная read-only оценка визуального вывода на Debian.

@@ -14,6 +14,18 @@ use Symfony\Component\Console\Terminal;
 
 final class ResultRenderer
 {
+    public function __construct(private ?int $width = null, private ?bool $unicode = null)
+    {
+    }
+    private function width(): int
+    {
+        return $this->width ?? (new Terminal())->getWidth();
+    }
+    private function unicode(): bool
+    {
+        return $this->unicode ?? (bool) preg_match('/utf-?8/i', (string)(getenv('LC_ALL') ?: getenv('LC_CTYPE') ?: getenv('LANG')));
+    }
+
     public function render(InspectionResult $result, InputInterface $input, OutputInterface $output, string $topic = ''): void
     {
         if ($output->isQuiet()) {
@@ -24,8 +36,12 @@ final class ResultRenderer
             return;
         }
         $io = new SymfonyStyle($input, $output);
-        $io->title('Site Manager');
-        $io->text('Status: '.$result->status);
+        $titles = ['info' => 'Server information','status' => 'Server overview','services' => 'System services','doctor' => 'System diagnostics','php' => 'PHP runtimes','site-list' => 'Registered sites','discover' => 'Discovered sites','inspect' => 'Site inspection','site-info' => 'Site information'];
+        $output->writeln('<info>'.($titles[$topic] ?? 'Inspection').'</info>');
+        $output->writeln('');
+        if ($result->status !== 'available') {
+            $output->writeln($this->color($result->status));
+        }
         if (($result->data['sites'] ?? null) === []) {
             $io->text('No registered sites.');
             return;
@@ -36,31 +52,44 @@ final class ResultRenderer
                 $total = $memory[$keys[0]] ?? null;
                 $free = $memory[$keys[1]] ?? null;
                 if (is_int($total) && is_int($free)) {
-                    $io->text($name.': '.self::usage($total, max(0, $total - $free)));
+                    $output->writeln('  '.$name.': '.$this->bar($total, max(0, $total - $free)));
                 }
             }
             $disk = $result->data['disk'] ?? null;
             if (is_array($disk) && is_int($disk['total_bytes'] ?? null) && is_int($disk['used_bytes'] ?? null)) {
-                $io->text('Disk: '.self::usage($disk['total_bytes'], $disk['used_bytes']));
+                $output->writeln('  Disk: '.$this->bar($disk['total_bytes'], $disk['used_bytes']));
             }
         }
         $data = $result->data;
         if ($topic === 'services') {
             $rows = [];
             foreach ($data['checks'] ?? [] as $unit => $state) {
-                $rows[] = [$unit,$state,$data['startup'][$unit] ?? 'unavailable'];
+                $rows[] = [$output->isVerbose() ? $unit : self::serviceName($unit),$state,$data['startup'][$unit] ?? 'unavailable'];
             }
             $this->table($output, ['Service','Status','Startup'], $rows);
+            $this->summary($output, array_values($data['checks'] ?? []));
             return;
         }
         if ($topic === 'doctor') {
-            $this->table($output, ['Check','Result','Detail'], array_map(static fn (array $row): array => [$row['check'],$row['status'],$row['detail']], $data['diagnostics'] ?? []));
+            $groups = [];
+            $states = [];
+            foreach ($data['diagnostics'] ?? [] as $row) {
+                $name = $row['check'];
+                $category = str_ends_with($name, '.service') ? 'Services' : (str_starts_with($name, '/usr/') ? 'Binaries' : (str_starts_with($name, '/') ? 'Directories' : (str_contains($name, 'RAM') || str_contains($name, 'disk') || $name === 'resources' ? 'Resources' : 'Configuration')));
+                $groups[$category][] = [$name,$row['status'],$row['detail']];
+                $states[] = $row['status'];
+            }
+            foreach ($groups as $title => $rows) {
+                $this->section($output, $title);
+                $this->table($output, ['Check','Result','Detail'], $rows);
+            }
+            $this->summary($output, $states);
             return;
         }
         if ($topic === 'php') {
             $rows = [];
             foreach ($data['versions'] ?? [] as $version) {
-                $rows[] = [$version['version'],$version['cli'] ?? null,($version['fpm_installed'] ?? false) ? 'present' : 'unavailable',$version['default_cli'] ?? null,$version['fpm']];
+                $rows[] = [$version['version'],$version['cli'] ?? null,($version['fpm_installed'] ?? false) ? 'present' : 'unavailable',($version['default_cli'] ?? null) === true ? 'default' : ($version['default_cli'] ?? null),$version['fpm']];
             }
             $this->table($output, ['Version','CLI','FPM','Default CLI','FPM status'], $rows);
             return;
@@ -75,21 +104,24 @@ final class ResultRenderer
         }
         if ($topic === 'discover') {
             foreach (['site' => 'Sites','system' => 'System virtual hosts','template' => 'Templates'] as $category => $title) {
-                $io->section($title);
+
                 $rows = [];
                 foreach ($data['hosts'] ?? [] as $host) {
                     if (($host['category'] ?? 'site') === $category) {
                         $rows[] = [implode(', ', $host['server_names']),implode(', ', $host['document_roots']),$host['enabled'] ?? 'unavailable'];
                     }
                 }
-                $this->table($output, ['Names','Document roots','Enabled declaration'], $rows);
+                if ($rows !== []) {
+                    $this->section($output, $title);
+                    $this->table($output, ['Names','Observed document roots','Enabled declaration'], $rows);
+                }
             } return;
         }
         if (in_array($topic, ['site-info','inspect'], true)) {
             $discovery = $data['discovery'] ?? $data;
-            $io->section('General');
-            $this->table($output, ['Property','Value'], [['Domain',$data['domain'] ?? $input->getArgument('domain')],['Path',$data['path'] ?? null]]);
-            $io->section('Nginx');
+            $this->section($output, 'General');
+            $this->table($output, ['Property','Value'], [['Domain',$data['domain'] ?? $input->getArgument('domain')],['Registered path',$data['path'] ?? null]]);
+
             $rows = [];
             $pools = [];
             $registration = [];
@@ -102,31 +134,49 @@ final class ResultRenderer
                     $registration[] = [$name,$state];
                 }
             }
-            $this->table($output, ['Names','Root','Enabled declaration','Loaded state'], $rows);
-            $io->section('PHP Runtime');
-            $this->table($output, ['Pool','PHP','User','Socket'], $pools);
-            $io->section('Background Services');
+            if ($rows !== []) {
+                $this->section($output, 'Nginx');
+                $this->table($output, ['Names','Observed root','Enabled declaration','Loaded state'], $rows);
+            }
+
+            if ($pools !== []) {
+                $this->section($output, 'PHP Runtime');
+                $this->table($output, ['Pool','PHP','User','Socket'], $pools);
+            }
+
             $rows = [];
             foreach ($discovery['units'] ?? [] as $unit) {
                 if ($unit['relevant'] ?? true) {
                     $rows[] = [$unit['name'],$unit['kind'] ?? 'timer',$unit['runtime']['status'] ?? null,$unit['runtime']['startup'] ?? null];
                 }
             }
-            $this->table($output, ['Unit','Role','Runtime','Startup'], $rows);
-            $io->section('Registration');
-            $this->table($output, ['Domain','Registration'], $registration);
+            if ($rows !== []) {
+                $this->section($output, 'Background Services');
+                $this->table($output, ['Unit','Role','Runtime','Startup'], $rows);
+            }
+
+            if ($registration !== []) {
+                $this->section($output, 'Registration');
+                $this->table($output, ['Domain','Registration'], $registration);
+            }
             return;
         }
         if ($topic === 'status') {
-            $this->table($output, ['Metric','Value'], [['CPU count',$data['logical_cpus'] ?? null],['Load average',$data['load_average'] ?? null]]);
+            $this->table($output, ['Metric','Value'], [['CPU count',$data['logical_cpus'] ?? null],['Load average',isset($data['load_average']) ? implode(' / ', array_map(static fn (float $value): string => sprintf('%.2f', $value), $data['load_average'])) : null]]);
             return;
         }
         if ($topic === 'info') {
             $rows = [];
-            foreach (['hostname' => 'Hostname','os_release' => 'OS','kernel' => 'Kernel','architecture' => 'Architecture','uptime' => 'Uptime (seconds / idle)','cli_version' => 'PHP CLI','composer' => 'Composer','site_manager_version' => 'Site Manager'] as $key => $label) {
+            foreach (['hostname' => 'Hostname','os_release' => 'OS','kernel' => 'Kernel','architecture' => 'Architecture','uptime' => 'Uptime','cli_version' => 'PHP CLI','composer' => 'Composer','site_manager_version' => 'Site Manager'] as $key => $label) {
                 $value = $data[$key] ?? null;
                 if ($key === 'os_release' && is_string($value) && preg_match('/^PRETTY_NAME="?([^"\n]+)"?$/m', $value, $match)) {
                     $value = $match[1];
+                }
+                if ($key === 'uptime') {
+                    $value = self::uptime(is_string($value) ? $value : null);
+                }
+                if ($key === 'composer') {
+                    $value = is_string($value) && preg_match('/Composer(?: version)? (\d+\.\d+\.\d+(?:[-+][^ ]+)?)/', $value, $match) ? $match[1] : 'unavailable';
                 }
                 $rows[] = [$label,$value];
             } $this->table($output, ['Property','Value'], $rows);
@@ -152,12 +202,73 @@ final class ResultRenderer
                 $cells[] = OutputFormatter::escape(preg_replace('/[\x00-\x1f\x7f]/', ' ', $text) ?? '');
             } $safe[] = $cells;
         }
-        $table = (new Table($output))->setHeaders($headers)->setRows($safe);
-        $width = max(8, (int) floor(((new Terminal())->getWidth() - count($headers) * 3 - 1) / count($headers)));
-        foreach (array_keys($headers) as $column) {
-            $table->setColumnMaxWidth($column, $width);
+        $widths = array_map('strlen', $headers);
+        foreach ($safe as $row) {
+            foreach ($row as $i => $cell) {
+                $widths[$i] = max($widths[$i], mb_strlen($cell));
+            }
         }
-        $table->render();
+        if ($headers === ['Property','Value'] || $headers === ['Metric','Value']) {
+            $padding = max(array_map(static fn (array $row): int => mb_strlen($row[0]), $safe));
+            foreach ($safe as $row) {
+                $output->writeln('  '.str_pad($row[0], $padding).'  '.$this->color($row[1]));
+            } return;
+        }
+        if (array_sum($widths) + count($headers) * 3 > $this->width()) {
+            foreach ($safe as $row) {
+                foreach ($row as $i => $cell) {
+                    $output->writeln('  '.$headers[$i].': '.$this->color($cell));
+                } $output->writeln('');
+            } return;
+        }
+        $safe = array_map(fn (array $row): array => array_map($this->color(...), $row), $safe);
+        (new Table($output))->setStyle('compact')->setHeaders($headers)->setRows($safe)->render();
+    }
+    private function color(string $value): string
+    {
+        $color = match($value) {
+            'active','PASS','default' => 'green','WARN' => 'yellow','FAIL','failed' => 'red','inactive','SKIP','unavailable','not installed','not-observed' => 'gray',default => null
+        };
+        return $color === null ? $value : '<fg='.$color.'>'.$value.'</>';
+    }
+    private function section(OutputInterface $output, string $title): void
+    {
+        $output->writeln(['','<info>'.$title.'</info>']);
+    }
+    /** @param list<string> $states */
+    private function summary(OutputInterface $output, array $states): void
+    {
+        $parts = [];
+        foreach (array_count_values($states) as $state => $count) {
+            $parts[] = $this->color($state).': '.$count;
+        }
+        if ($parts !== []) {
+            $output->writeln(['',implode('  ', $parts)]);
+        }
+    }
+    private static function serviceName(string $unit): string
+    {
+        return ['nginx.service' => 'Nginx','mariadb.service' => 'MariaDB','redis-server.service' => 'Redis cache','redis-server@persistent.service' => 'Redis persistent','ssh.service' => 'SSH','nftables.service' => 'nftables','fail2ban.service' => 'Fail2ban','openntpd.service' => 'OpenNTPD'][$unit] ?? (preg_match('/^php([0-9.]+)-fpm.service$/', $unit, $m) ? 'PHP '.$m[1].' FPM' : $unit);
+    }
+    public static function uptime(?string $value): string
+    {
+        if ($value === null || !preg_match('/^(\d+)(?:\.\d+)?(?:\s|$)/', $value, $m)) {
+            return 'unavailable';
+        }
+        $seconds = (int)$m[1];
+        return sprintf('%dd %dh %dm %ds', intdiv($seconds, 86400), intdiv($seconds % 86400, 3600), intdiv($seconds % 3600, 60), $seconds % 60);
+    }
+    private function bar(int $total, int $used): string
+    {
+        if ($total <= 0) {
+            return self::usage($total, $used);
+        }
+        $percent = 100 * min($total, max(0, $used)) / $total;
+        $length = max(4, min(30, $this->width() - 48));
+        $filled = (int)round($length * $percent / 100);
+        $bar = str_repeat($this->unicode() ? '█' : '#', $filled).str_repeat($this->unicode() ? '░' : '-', $length - $filled);
+        $color = $percent >= 90 ? 'red' : ($percent >= 75 ? 'yellow' : 'green');
+        return '<fg='.$color.'>'.$bar.'</> '.self::bytes(min($total, max(0, $used))).' / '.self::bytes($total).sprintf(' %.1f%%', $percent);
     }
     /** @param array<mixed> $values @param list<array{string,string}> $rows */
     private function flatten(array $values, string $prefix, array &$rows): void

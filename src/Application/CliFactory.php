@@ -22,7 +22,7 @@ final class CliFactory
         $handler = new \Monolog\Handler\StreamHandler('php://stderr');
         $handler->setFormatter(new \Monolog\Formatter\JsonFormatter());
         $logger->pushHandler($handler);
-        $app = new Application($name, '0.2.0');
+        $app = new Application($name, '0.2.1');
         $topics = $name === 'server' ? ['info' => 'info','status' => 'status','doctor' => 'doctor','services' => 'services','php' => 'php'] : ['list' => 'site-list','info' => 'site-info', 'discover' => 'discover', 'inspect' => 'inspect'];
         foreach ($topics as $commandName => $topic) {
             $command = new Command($commandName);

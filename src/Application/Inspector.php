@@ -37,7 +37,7 @@ final readonly class Inspector
         }
         if ($topic === 'info') {
             $os = $this->files->read('/etc/os-release') ?? $this->files->read('/usr/lib/os-release');
-            return new InspectionResult($os === null ? 'unavailable' : 'available', ['os_release' => $os,'cli_version' => PHP_VERSION, 'hostname' => $this->processes->run(['hostname']), 'kernel' => $this->processes->run(['uname','-r']), 'architecture' => $this->processes->run(['uname','-m']), 'uptime' => $this->files->read('/proc/uptime'), 'composer' => $this->processes->run(['/usr/bin/php8.4','/usr/local/bin/composer','--version','--no-ansi']), 'site_manager_version' => '0.2.0']);
+            return new InspectionResult($os === null ? 'unavailable' : 'available', ['os_release' => $os,'cli_version' => PHP_VERSION, 'hostname' => $this->processes->run(['hostname']), 'kernel' => $this->processes->run(['uname','-r']), 'architecture' => $this->processes->run(['uname','-m']), 'uptime' => $this->files->read('/proc/uptime'), 'composer' => $this->processes->run(['/usr/bin/php8.4','/usr/local/bin/composer','--version','--no-ansi']), 'site_manager_version' => '0.2.1']);
         }
         if ($topic === 'status') {
             $memory = $this->files->read('/proc/meminfo');
