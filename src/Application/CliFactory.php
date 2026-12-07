@@ -22,7 +22,7 @@ final class CliFactory
         $handler = new \Monolog\Handler\StreamHandler('php://stderr');
         $handler->setFormatter(new \Monolog\Formatter\JsonFormatter());
         $logger->pushHandler($handler);
-        $app = new Application($name, '0.1.0');
+        $app = new Application($name, '0.2.0');
         $topics = $name === 'server' ? ['info' => 'info','status' => 'status','doctor' => 'doctor','services' => 'services','php' => 'php'] : ['list' => 'site-list','info' => 'site-info', 'discover' => 'discover', 'inspect' => 'inspect'];
         foreach ($topics as $commandName => $topic) {
             $command = new Command($commandName);
@@ -31,8 +31,9 @@ final class CliFactory
                 $command->addArgument('domain', InputArgument::REQUIRED);
             }
             if ($topic === 'php') {
-                $command->addArgument('action', InputArgument::REQUIRED, 'Supported action: list');
+                $command->addArgument('action', InputArgument::REQUIRED, 'Supported action: list', null, ['list']);
             }
+            $command->setHelp('Read-only inspection. Example: '.$name.' '.$commandName.($topic === 'php' ? ' list' : (in_array($topic, ['site-info','inspect'], true) ? ' sandbox.test' : '')).' --json --no-interaction');
             $command->setCode(static function (InputInterface $input, OutputInterface $output) use ($inspector, $topic, $logger): int {
                 if ($topic === 'php' && $input->getArgument('action') !== 'list') {
                     $output->writeln('{"status":"invalid","data":null}', OutputInterface::OUTPUT_RAW);
@@ -44,11 +45,10 @@ final class CliFactory
                 } catch (\InvalidArgumentException) {
                     $result = ['status' => 'invalid', 'data' => null];
                 }
-                $logger->info('inspection.completed', ['operation' => $topic,'status' => $result['status']]);
-                if (!$input->getOption('json')) {
-                    $output->writeln('Status: '.$result['status'], OutputInterface::OUTPUT_RAW);
+                if ($output->isVerbose()) {
+                    $logger->info('inspection.completed', ['operation' => $topic,'status' => $result['status']]);
                 }
-                $output->writeln(json_encode($result, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), OutputInterface::OUTPUT_RAW);
+                (new \SiteManager\Presentation\ResultRenderer())->render(new InspectionResult($result['status'], $result['data'] ?? []), $input, $output, $topic);
                 return $result['status'] === 'available' ? Command::SUCCESS : Command::FAILURE;
             });
             $app->add($command);

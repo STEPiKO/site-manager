@@ -81,3 +81,7 @@ check: test analyse lint
 .PHONY: test-bundle
 test-bundle:
 	cd "$(LARADOCK)" && docker compose exec -T --user=laradock -w "$(PROJECT_PATH)" $(PHP_WORKSPACE) bash tests/installer/production_bundle.sh
+
+.PHONY: test-completion
+test-completion:
+	cd "$(LARADOCK)" && docker compose exec -T --user=laradock -w "$(PROJECT_PATH)" $(PHP_WORKSPACE) bash tests/installer/completion.sh

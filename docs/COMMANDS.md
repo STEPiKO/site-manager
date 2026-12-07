@@ -25,3 +25,31 @@ make check PHP_VERSION=8.4
 confirmed означает обнаруженную декларацию, inferred — предполагаемую связь, unavailable — отсутствие доступных доказательств. not-observed означает, что регистрационный файл не наблюдался; это не доказательство отсутствия при ограниченных правах. activation всегда unavailable: sites-available не доказывает включение сайта. Проверка document root подтверждает только наблюдаемость пути, а не права runtime-пользователя.
 
 Ограниченный статический анализ не раскрывает include, переменные и наследование Nginx, systemd drop-ins и vendor units; несколько server-блоков одного файла агрегируются, поэтому связи помечены inferred. Полные ExecStart/Environment и содержимое секретов не выводятся. Недоступные файлы перечисляются отдельно. Команда не запускает nginx -T и код сайтов.
+
+## Presentation (подготовка 0.2.0)
+
+Обычный вывод использует SymfonyStyle/Table, --json сохраняет оболочку status/data. --quiet подавляет вывод, --no-ansi отключает ANSI. INFO-события выводятся только с -v и выше в stderr. Ресурсы дополнены IEC units, процентами и компактными шкалами.
+
+Штатное completion Symfony Console (от обычного пользователя):
+
+```sh
+mkdir -p ~/.local/share/bash-completion/completions
+server completion bash > ~/.local/share/bash-completion/completions/server
+site completion bash > ~/.local/share/bash-completion/completions/site
+mkdir -p ~/.zsh/completions
+server completion zsh > ~/.zsh/completions/_server
+site completion zsh > ~/.zsh/completions/_site
+```
+
+Для Zsh добавьте ~/.zsh/completions в fpath перед `autoload -Uz compinit; compinit`. Для Bash подключите bash-completion в настройках shell. Эти команды не требуют root.
+
+
+## Версия 0.2.0
+
+Обычный вывод специализирован: services — Service/Status/Startup; doctor — Check/Result/Detail; php list — Version/CLI/FPM/Default CLI/FPM status; site discover — Sites/System virtual hosts/Templates. site info и inspect показывают General, Nginx, PHP Runtime, Background Services, Registration. Недоступность не приравнивается к отсутствию; выключенная служба не считается failed.
+
+JSON: старые checks, fpm, hosts, activation и прочие поля сохранены; startup, diagnostics, enabled, category, classification, runtime и discovery дополняют их. enabled/disabled означает наблюдаемую связь sites-enabled, а не загруженный nginx virtual host; для conf.d и недоступного каталога — unavailable. Классификация system/template/site эвристическая.
+
+Doctor: PASS — доступная проверка, WARN — состояние требует внимания, FAIL — явно failed/invalid, SKIP — недостаточно данных/прав. Полная проверка привилегированных конфигураций не выполняется. --quiet подавляет вывод; -v/-vv/-vvv включает техническое событие в stderr. Help содержит примеры запуска.
+
+Проверка completion: `make test-completion PHP_VERSION=8.4` регистрирует Bash completion и проверяет протокол обоих shell. Zsh-скрипты дополнительно испытаны в macOS Zsh; Zsh в Laradock не установлен.

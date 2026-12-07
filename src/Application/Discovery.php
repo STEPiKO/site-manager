@@ -6,7 +6,7 @@ namespace SiteManager\Application;
 
 final readonly class Discovery
 {
-    public function __construct(private FileReader $files)
+    public function __construct(private FileReader $files, private ?ProcessRunner $processes = null)
     {
     }
 
@@ -94,9 +94,38 @@ final readonly class Discovery
                         $filesystem[$root] = $this->files->files($root) === [] ? 'unavailable' : 'observed';
                     }
                 }
-                $hosts[] = ['filesystem' => $filesystem, 'source' => $path, 'server_names' => $aliases, 'document_roots' => array_values(array_unique($roots[1])), 'fastcgi_sockets' => array_values(array_unique($sockets[1])), 'declarations' => 'confirmed', 'association' => 'inferred', 'activation' => 'unavailable', 'registration' => $registered, 'pools' => $matches];
+                $enabled = 'unavailable';
+                if ($this->processes !== null && str_starts_with($path, '/etc/nginx/sites-available/') && $this->processes->run(['test','-r','/etc/nginx/sites-enabled']) !== null && $this->processes->run(['test','-x','/etc/nginx/sites-enabled']) !== null) {
+                    $enabled = 'disabled';
+                    foreach ($this->files->files('/etc/nginx/sites-enabled/*') as $entry) {
+                        $target = $this->processes->run(['readlink','-f','--',$entry]);
+                        if ($target === $path) {
+                            $enabled = 'enabled';
+                            break;
+                        }
+                        if ($target === null) {
+                            $enabled = 'unavailable';
+                        }
+                    }
+                }
+                $category = str_contains(basename($path), 'template') ? 'template' : ((in_array('_', $aliases, true) || in_array('localhost', $aliases, true) || str_contains($text, 'default_server')) ? 'system' : 'site');
+                $hosts[] = ['enabled' => $enabled, 'category' => $category, 'classification' => 'inferred', 'filesystem' => $filesystem, 'source' => $path, 'server_names' => $aliases, 'document_roots' => array_values(array_unique($roots[1])), 'fastcgi_sockets' => array_values(array_unique($sockets[1])), 'declarations' => 'confirmed', 'association' => 'inferred', 'activation' => 'unavailable', 'registration' => $registered, 'pools' => $matches];
             }
         }
+        foreach ($units as &$unit) {
+            $unit['runtime'] = $this->processes === null ? ['status' => 'unavailable','startup' => 'unavailable'] : (new ServiceProbe($this->processes))->inspect($unit['name']);
+        }
+        unset($unit);
+        $relevant = [];
+        foreach ($units as $unit) {
+            if ($domain === null || ($unit['site_path'] ?? null) === '/var/www/'.$domain) {
+                $relevant[] = $unit['name'];
+            }
+        }
+        foreach ($units as &$unit) {
+            $unit['relevant'] = $domain === null || in_array($unit['name'], $relevant, true) || in_array($unit['target'] ?? '', $relevant, true);
+        }
+        unset($unit);
         return new InspectionResult($hosts === [] ? 'unavailable' : 'available', ['hosts' => $hosts, 'pools' => $domain === null ? $pools : [], 'units' => $units, 'unavailable_sources' => $unavailable, 'filesystem' => 'unavailable', 'scope' => 'static declarations; includes, activation and runtime state are not resolved']);
     }
 }

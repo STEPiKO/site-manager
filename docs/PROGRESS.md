@@ -36,3 +36,13 @@
 Security policy теперь разрешает обычные скрытые файлы, но запрещает .git, .env*, абсолютные пути, traversal, ссылки, специальные файлы, дубликаты и конфликты file/directory. Сохраняются ограничения корней, размеров и числа записей. Ошибки содержат экранированное имя и причину. Packaging исключает служебные файлы проекта отдельно; vendor/bin и обычные vendor dotfiles сохраняются.
 
 Добавлен `make test-bundle PHP_VERSION=8.4`: реальный composer install --no-dev во временном каталоге, сборка/распаковка, required/record/verify, обе CLI --version и проверка JSON. Проверки: 13 Python-тестов, интеграционный тест успешно, отдельные shell syntax checks успешно, make check PHP_VERSION=8.4 — PHPUnit 12/33, PHPStan и PHP-CS-Fixer успешно. Production не изменялся. Модель доверия manifest неизменна; установка и атомарное переключение на Debian VM остаются отдельной проверкой.
+
+## Milestone 0.2.0 — завершён
+
+Версия CLI 0.2.0. Поверх ResultRenderer добавлены отдельные таблицы info/status/services/doctor/php/list/discover и секции General/Nginx/PHP Runtime/Background Services/Registration. JSON сохраняет существующие поля и типы, новые данные добавлены отдельно.
+
+ServiceProbe разделяет runtime и startup (is-enabled, fallback UnitFileState). Doctor показывает PASS/WARN/FAIL/SKIP, проверяет бинарники, конфигурацию, ресурсы и доступность каталогов без повышения привилегий. PHP matrix отражает CLI, наличие FPM и default CLI. Discovery сопоставляет realpath ссылок sites-enabled с sites-available; enabled — декларативное включение, activation остаётся unavailable. Системные virtual hosts и шаблоны классифицируются эвристически, classification=inferred. Фоновые units получают runtime/startup; обычный вывод ограничен связанными с сайтом units, JSON сохраняет полный набор.
+
+Проверки: make check PHP_VERSION=8.4 — 18 тестов/59 assertions, PHPStan и PHP-CS-Fixer успешно; Python — 13 тестов; production bundle успешно, обе CLI 0.2.0; каждый shell-файл прошёл bash -n. Bash completion зарегистрирован в Laradock, Zsh-скрипты проверены и зарегистрированы в macOS Zsh (в контейнере Zsh отсутствует). Протокол _complete проверен для обоих shell, включая php list. Docker/зависимости/production не изменялись.
+
+Ограничения: статический анализ не раскрывает include, переменные и drop-ins, неизвестные формы не выдаются за проверенную конфигурацию. sites-enabled не подтверждает nginx runtime. Недоступные unprivileged источники — SKIP/unavailable. CPU метрики могут отражать host контейнера. Следующее действие — ручная read-only проверка UX на установленном Debian; следующие milestone не реализованы.
