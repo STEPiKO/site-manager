@@ -94,3 +94,31 @@ Read-only CLI, presentation layer и JSON-контракт сохранены. P
 Предыдущий статус production deployment pending является историческим и заменён настоящим подтверждением. VM E2E использовал вручную установленный root-owned release; отдельно подтверждена production-установка основным installer. Конкурентная запись во время реальной ротации по-прежнему отдельно не тестировалась; production debug validation не подменяет такой тест.
 
 Следующий milestone — **v0.4.0 Site Provisioning**. При фиксации результатов изменена только документация; новые тесты и production-операции не выполнялись.
+
+## v0.4.0 Site Provisioning — этап 4.1: domain model and provisioning planner
+
+Добавлены SiteParameters, SiteInfrastructure, SiteDriver/DriverRegistry и Laravel/Php/Static drivers; immutable ProvisioningPlan/PlanOperation/PlanCheck, OperationType/CheckState и ProvisioningPlanner. Переиспользованы SiteConfiguration, ConfigurationRepository, Discovery, ProcessRunner и FileReader. Нормализация domain/driver/PHP, безопасный относительный document root, derived runtime identity, детерминированные Linux names/socket/paths. План строго read-only, с явными conflicts/unknown/warnings. Existing registry/directories/vhosts/pools/users/groups/sockets не импортируются и не перезаписываются.
+
+Модель сохраняет flat /var/www/{domain}, source owner web, nologin runtime identity, ограниченный доступ www-data, Laravel writable paths, отдельные runtime/log directories и FPM ondemand. PHP 8.4/8.5 проверяются только PHP-драйверами; Static не зависит от PHP/FPM. Данные профиля sandbox.test не выдаются за результат обследования сервера.
+
+Проверки: make format check PHP_VERSION=8.4 через существующий Laradock — PHPUnit 31 тест/214 assertions, PHPStan level 8 и PHP-CS-Fixer успешно. Добавлены тесты normalization/malicious inputs, deterministic naming, long domains, занятых derived identities и инфраструктуры, symlink ancestors, driver differences, unknown, deterministic plans и allowlist только read-only вызовов.
+
+Ограничения: текущие адаптеры не доказывают отсутствие identity во всех NSS источниках и конфликтов во всех Nginx/FPM includes; planner оставляет обязательные unknown и не объявляет такой план готовым. Ресурсный бюджет FPM требует отдельной проверки. YAML schema для custom document root должна быть расширена до исполнения. Executor, templates, site create/wizard, БД/Redis/SSL/Git/queue/scheduler не реализованы. Helper/sudoers, Docker, php-switch.py и production installer не менялись; SSH/sudo/commit/push не выполнялись. CLI остаётся 0.3.0, milestone 0.4.0 ещё не завершён.
+
+Следующий шаг в рамках Site Provisioning: согласовать авторитетные preflight-наблюдения и расширение registry schema, затем проектировать безопасное исполнение отдельным этапом. История предыдущих релизов сохранена.
+
+## Перед этапом 4.2 — поддержка IDN
+
+Добавлен immutable DomainName с ASCII/Unicode, UTS #46 non-transitional/STD3/BIDI/CONTEXTJ и проверкой IDNA errors/roundtrip. Нормализация подключена к SiteConfiguration, YAML repository, Inspector, Discovery и provisioning; renderer показывает Unicode. Canonical ASCII задаёт registry key, SHA256 identity и infrastructure paths. Существующие поля YAML/JSON не удалены и не меняют типов; canonical_server_names добавлен к Discovery. Unicode/Punycode aliases и legacy Unicode paths обнаруживаются как конфликты; автоматических миграций/переименований нет.
+
+Тесты: пример.рф, сессия-под-ключ.рф, кириллические поддомены, uppercase/trailing dot, equivalence, invalid Punycode/IDN/control/injection/long labels, filename budget, одинаковые infrastructure paths/identity и конфликты регистраций/legacy paths. make check PHP_VERSION=8.4 — PHPUnit 35 тестов/267 assertions, PHPStan и PHP-CS-Fixer успешно.
+
+ext-intl подтверждён в Laradock (8.4.28, ICU 74.2), добавлен в composer.json/lock. Lock diff: только platform ext-intl и content-hash, без изменения пакетов. Production PHP 8.4 требует intl; установка/проверка production не выполнялись. Ограничения полноты наблюдений 4.1 сохраняются. Helper, Docker и production не изменялись, executor/site create/templates не добавлены. Следующее действие — этап 4.2 после проверки platform requirements целевого окружения.
+
+## Security review этапов 4.1/4.1.1 — исправления
+
+Расширена YAML schema необязательным document_root с SiteConfiguration registryData/toYaml и round-trip; registry operation содержит выбранный root и остальные параметры. Legacy YAML без поля сохраняет unspecified root/null и прежний source path, автоматически не переписывается. Source root '.' запрещён для новых сайтов; DocumentRoot запрещает traversal/absolute/hidden/private/runtime пересечения, Laravel только public, PHP/Static configurable subdirectory/default public. Неопределённые deny-категории заменены конкретными basename patterns; отдельно зафиксировано, что они не предотвращают публикацию произвольно названных секретов. Требования authoritative filesystem/symlink validation, ACL и source isolation отнесены к будущему executor.
+
+Добавлены RegistryState/RegistryLookup и явный lookup found/absent/unavailable/invalid. FileReader.entries различает успешную инвентаризацию и unavailable. Нечитаемые файлы, symlinks/dangling symlinks не считаются отсутствующими; invalid YAML — invalid. Planner блокируется conflict/unknown. Совместимые CLI/JSON-поля сохраняются, document_root — дополнительное nullable поле.
+
+Проверки через make check PHP_VERSION=8.4/Laradock: PHPUnit 40 тестов/300 assertions, PHPStan и PHP-CS-Fixer успешно. Добавлены NFC/NFD, DNS 63/64-byte label и 253/254-byte domain boundaries, custom-root round-trip/registry operation, legacy schema, unsafe roots, unreadable/invalid entries и реальные symlink/dangling symlink проверки без root. История сохранена append-only. Helper, installer, Docker и production не менялись; executor/templates/CLI site create отсутствуют. Следующий шаг — дальнейший review preflight перед этапом 4.2.

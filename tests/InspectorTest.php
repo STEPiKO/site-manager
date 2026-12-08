@@ -20,6 +20,10 @@ final class InspectorTest extends TestCase
             }
         };
         $files = new class () implements FileReader {
+            public function entries(string $directory): ?array
+            {
+                return null;
+            }
             public function read(string $path): ?string
             {
                 return null;

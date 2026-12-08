@@ -11,6 +11,10 @@ final class MemoryFiles implements FileReader
     /** @param array<string,string> $contents */ public function __construct(public array $contents = [])
     {
     }
+    public function entries(string $directory): array
+    {
+        return array_values(array_map('basename', array_filter(array_keys($this->contents), static fn (string $path): bool => dirname($path) === $directory)));
+    }
     public function read(string $path): ?string
     {
         return $this->contents[$path] ?? null;

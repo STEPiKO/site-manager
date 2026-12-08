@@ -97,7 +97,7 @@ final class ResultRenderer
         if ($topic === 'site-list') {
             $rows = [];
             foreach ($data['sites'] ?? [] as $site) {
-                $rows[] = [$site['domain'],$site['driver'],$site['php_version'],$site['enabled']];
+                $rows[] = [self::displayDomain($site['domain']),$site['driver'],$site['php_version'],$site['enabled']];
             }
             $this->table($output, ['Domain','Driver','PHP','Enabled'], $rows);
             return;
@@ -108,7 +108,7 @@ final class ResultRenderer
                 $rows = [];
                 foreach ($data['hosts'] ?? [] as $host) {
                     if (($host['category'] ?? 'site') === $category) {
-                        $rows[] = [implode(', ', $host['server_names']),implode(', ', $host['document_roots']),$host['enabled'] ?? 'unavailable'];
+                        $rows[] = [implode(', ', array_map(self::displayDomain(...), $host['server_names'])),implode(', ', $host['document_roots']),$host['enabled'] ?? 'unavailable'];
                     }
                 }
                 if ($rows !== []) {
@@ -120,13 +120,13 @@ final class ResultRenderer
         if (in_array($topic, ['site-info','inspect'], true)) {
             $discovery = $data['discovery'] ?? $data;
             $this->section($output, 'General');
-            $this->table($output, ['Property','Value'], [['Domain',$data['domain'] ?? $input->getArgument('domain')],['Registered path',$data['path'] ?? null]]);
+            $this->table($output, ['Property','Value'], [['Domain',self::displayDomain((string)($data['domain'] ?? $input->getArgument('domain')))],['Registered path',$data['path'] ?? null]]);
 
             $rows = [];
             $pools = [];
             $registration = [];
             foreach ($discovery['hosts'] ?? [] as $host) {
-                $rows[] = [implode(', ', $host['server_names']),implode(', ', $host['document_roots']),$host['enabled'] ?? 'unavailable',$host['activation']];
+                $rows[] = [implode(', ', array_map(self::displayDomain(...), $host['server_names'])),implode(', ', $host['document_roots']),$host['enabled'] ?? 'unavailable',$host['activation']];
                 foreach ($host['pools'] as $pool) {
                     $pools[] = [$pool['name'],$pool['php_version'],$pool['user'],$pool['socket']];
                 }
@@ -187,7 +187,10 @@ final class ResultRenderer
         $table = new Table($output);
         $table->setHeaders(['Property','Value'])->setRows($rows)->setColumnMaxWidth(0, 30)->setColumnMaxWidth(1, max(15, (new Terminal())->getWidth() - 38))->render();
     }
-    /** @param list<string> $headers @param list<list<mixed>> $rows */
+    /**
+     * @param list<string> $headers
+     * @param list<list<mixed>> $rows
+     */
     private function table(OutputInterface $output, array $headers, array $rows): void
     {
         if ($rows === []) {
@@ -223,6 +226,14 @@ final class ResultRenderer
         }
         $safe = array_map(fn (array $row): array => array_map($this->color(...), $row), $safe);
         (new Table($output))->setStyle('compact')->setHeaders($headers)->setRows($safe)->render();
+    }
+    private static function displayDomain(string $domain): string
+    {
+        try {
+            return (new \SiteManager\Application\DomainName($domain))->unicode;
+        } catch (\InvalidArgumentException) {
+            return $domain;
+        }
     }
     private function color(string $value): string
     {
@@ -270,7 +281,10 @@ final class ResultRenderer
         $color = $percent >= 90 ? 'red' : ($percent >= 75 ? 'yellow' : 'green');
         return '<fg='.$color.'>'.$bar.'</> '.self::bytes(min($total, max(0, $used))).' / '.self::bytes($total).sprintf(' %.1f%%', $percent);
     }
-    /** @param array<mixed> $values @param list<array{string,string}> $rows */
+    /**
+     * @param array<mixed> $values
+     * @param list<array{string,string}> $rows
+     */
     private function flatten(array $values, string $prefix, array &$rows): void
     {
         foreach ($values as $key => $value) {

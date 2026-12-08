@@ -4,6 +4,7 @@
     "type": "project",
     "require": {
         "php": "^8.4",
+        "ext-intl": "*",
         "symfony/console": "^7.4",
         "symfony/process": "^7.4",
         "symfony/filesystem": "^7.4",

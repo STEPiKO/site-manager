@@ -12,7 +12,7 @@ final readonly class Inspector
     public function inspect(string $topic, ?string $domain = null): InspectionResult
     {
         if ($domain !== null) {
-            SiteConfiguration::validateDomain($domain);
+            $domain = (new DomainName($domain))->ascii;
         }
         if (in_array($topic, ['discover', 'inspect'], true)) {
             return (new Discovery($this->files, $this->processes))->inspect($domain);
@@ -26,8 +26,16 @@ final readonly class Inspector
             if (!$repository->configured()) {
                 return new InspectionResult('unavailable');
             }
+            $entries = $this->files->entries('/etc/site-manager/sites');
+            if ($entries === null) {
+                return new InspectionResult('unavailable');
+            }
             $sites = [];
-            foreach ($this->files->files('/etc/site-manager/sites/*.yaml') as $path) {
+            foreach ($entries as $entry) {
+                if (!str_ends_with($entry, '.yaml') || basename($entry) !== $entry) {
+                    continue;
+                }
+                $path = '/etc/site-manager/sites/'.$entry;
                 $site = $repository->site(basename($path, '.yaml'));
                 if ($site === null) {
                     return new InspectionResult('unavailable');

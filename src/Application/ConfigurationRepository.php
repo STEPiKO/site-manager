@@ -13,20 +13,52 @@ final readonly class ConfigurationRepository
     }
     public function site(string $domain): ?SiteConfiguration
     {
-        SiteConfiguration::validateDomain($domain);
-        $text = $this->files->read('/etc/site-manager/sites/'.$domain.'.yaml');
+        $lookup = $this->lookup($domain);
+        if ($lookup->state === RegistryState::Invalid) {
+            throw new \InvalidArgumentException('Invalid or ambiguous site configuration');
+        }
+        return $lookup->configuration;
+    }
+    public function lookup(string $domain): RegistryLookup
+    {
+        $name = new DomainName($domain);
+        $name->assertFilesystemSafe();
+        $directory = '/etc/site-manager/sites';
+        $entries = $this->files->entries($directory);
+        if ($entries === null) {
+            return new RegistryLookup(RegistryState::Unavailable);
+        }
+        $matches = [];
+        foreach ($entries as $entry) {
+            if (!str_ends_with($entry, '.yaml') || basename($entry) !== $entry) {
+                continue;
+            }
+            try {
+                if ((new DomainName(substr($entry, 0, -5)))->ascii === $name->ascii) {
+                    $matches[] = $directory.'/'.$entry;
+                }
+            } catch (\InvalidArgumentException) {
+            }
+        }
+        if (count($matches) > 1) {
+            return new RegistryLookup(RegistryState::Invalid);
+        }
+        if ($matches === []) {
+            return new RegistryLookup(RegistryState::Absent);
+        }
+        $text = $this->files->read($matches[0]);
         if ($text === null) {
-            return null;
+            return new RegistryLookup(RegistryState::Unavailable);
         }
         try {
             $data = Yaml::parse($text, Yaml::PARSE_EXCEPTION_ON_INVALID_TYPE);
-        } catch (\Throwable) {
-            throw new \InvalidArgumentException('Invalid site configuration');
+            if (!is_array($data)) {
+                return new RegistryLookup(RegistryState::Invalid);
+            }
+            return new RegistryLookup(RegistryState::Found, SiteConfiguration::fromArray($data, $name->ascii));
+        } catch (\InvalidArgumentException|\Symfony\Component\Yaml\Exception\ParseException) {
+            return new RegistryLookup(RegistryState::Invalid);
         }
-        if (!is_array($data)) {
-            throw new \InvalidArgumentException('Invalid site configuration');
-        }
-        return SiteConfiguration::fromArray($data, $domain);
     }
     public function configured(): bool
     {

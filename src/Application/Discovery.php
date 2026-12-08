@@ -13,7 +13,7 @@ final readonly class Discovery
     public function inspect(?string $domain = null): InspectionResult
     {
         if ($domain !== null) {
-            SiteConfiguration::validateDomain($domain);
+            $domain = (new DomainName($domain))->ascii;
         }
         $hosts = [];
         $unavailable = [];
@@ -25,7 +25,7 @@ final readonly class Discovery
                 continue;
             }
             preg_match('~/etc/php/([0-9.]+)/~', $path, $version);
-            preg_match_all('/^\[([^\]\r\n]+)\]([^\[]*)/m', $text, $sections, PREG_SET_ORDER);
+            preg_match_all('/^\[([^]\r\n]+)]([^\[]*)/m', $text, $sections, PREG_SET_ORDER);
             foreach ($sections as $section) {
                 $values = [];
                 foreach (['user', 'listen'] as $key) {
@@ -44,7 +44,7 @@ final readonly class Discovery
                     $unavailable[] = $path;
                     continue;
                 }
-                if (preg_match('~^WorkingDirectory=(/var/www/[a-z0-9.\-]+)(?:/[^\r\n]*)?$~m', $text, $match)) {
+                if (preg_match('~^WorkingDirectory=(/var/www/[\p{L}\p{N}.\-]+)(?:/[^\r\n]*)?$~mu', $text, $match)) {
                     $kind = str_contains($text, 'queue:work') ? 'queue-worker' : (str_contains($text, 'schedule:run') ? 'scheduler' : 'unknown');
                     $units[] = ['name' => basename($path), 'site_path' => $match[1], 'kind' => $kind, 'evidence' => 'inferred'];
                 }
@@ -63,7 +63,7 @@ final readonly class Discovery
                 }
                 // Ограниченный анализ деклараций: include и наследование не интерпретируются.
                 $text = preg_replace('/#[^\r\n]*/', '', $text) ?? '';
-                preg_match_all('/\bserver_name\s+([a-zA-Z0-9.*_\-\s]+);/', $text, $names);
+                preg_match_all('/\bserver_name\s+([^;{}]+);/', $text, $names);
                 $aliases = [];
                 foreach ($names[1] as $group) {
                     foreach (preg_split('/\s+/', trim($group)) ?: [] as $name) {
@@ -71,20 +71,27 @@ final readonly class Discovery
                     }
                 }
                 $aliases = array_values(array_unique($aliases));
-                if ($aliases === [] || ($domain !== null && !in_array($domain, $aliases, true))) {
+                $canonicalAliases = [];
+                foreach ($aliases as $alias) {
+                    try {
+                        $canonicalAliases[] = (new DomainName($alias))->ascii;
+                    } catch (\InvalidArgumentException) {
+                    }
+                }
+                if ($aliases === [] || ($domain !== null && !in_array($domain, $canonicalAliases, true))) {
                     continue;
                 }
-                preg_match_all('~\broot\s+(/[a-zA-Z0-9_./\-]+)\s*;~', $text, $roots);
-                preg_match_all('~\bfastcgi_pass\s+unix:(/[a-zA-Z0-9_./\-]+)\s*;~', $text, $sockets);
+                preg_match_all('~\broot\s+(/[\p{L}\p{N}_./\-]+)\s*;~u', $text, $roots);
+                preg_match_all('~\bfastcgi_pass\s+unix:(/[\p{L}\p{N}_./\-]+)\s*;~u', $text, $sockets);
                 $registered = [];
                 foreach ($aliases as $name) {
                     try {
-                        $registered[$name] = (new ConfigurationRepository($this->files))->site($name) !== null ? 'registered' : 'unavailable';
+                        $lookup = (new ConfigurationRepository($this->files))->lookup($name);
+                        $registered[$name] = match($lookup->state) {
+                            RegistryState::Found => 'registered',RegistryState::Absent => 'not-observed',RegistryState::Invalid => 'invalid-or-pattern',RegistryState::Unavailable => 'unavailable'
+                        };
                     } catch (\InvalidArgumentException) {
                         $registered[$name] = 'invalid-or-pattern';
-                    }
-                    if ($registered[$name] === 'unavailable' && $this->files->files('/etc/site-manager/sites/'.$name.'.yaml') === []) {
-                        $registered[$name] = 'not-observed';
                     }
                 }
                 $matches = array_values(array_filter($pools, static fn (array $pool): bool => in_array($pool['socket'], $sockets[1], true)));
@@ -109,7 +116,7 @@ final readonly class Discovery
                     }
                 }
                 $category = str_contains(basename($path), 'template') ? 'template' : ((in_array('_', $aliases, true) || in_array('localhost', $aliases, true) || str_contains($text, 'default_server')) ? 'system' : 'site');
-                $hosts[] = ['enabled' => $enabled, 'category' => $category, 'classification' => 'inferred', 'filesystem' => $filesystem, 'source' => $path, 'server_names' => $aliases, 'document_roots' => array_values(array_unique($roots[1])), 'fastcgi_sockets' => array_values(array_unique($sockets[1])), 'declarations' => 'confirmed', 'association' => 'inferred', 'activation' => 'unavailable', 'registration' => $registered, 'pools' => $matches];
+                $hosts[] = ['enabled' => $enabled, 'category' => $category, 'classification' => 'inferred', 'filesystem' => $filesystem, 'source' => $path, 'server_names' => $aliases, 'canonical_server_names' => $canonicalAliases, 'document_roots' => array_values(array_unique($roots[1])), 'fastcgi_sockets' => array_values(array_unique($sockets[1])), 'declarations' => 'confirmed', 'association' => 'inferred', 'activation' => 'unavailable', 'registration' => $registered, 'pools' => $matches];
             }
         }
         foreach ($units as &$unit) {
@@ -118,7 +125,14 @@ final readonly class Discovery
         unset($unit);
         $relevant = [];
         foreach ($units as $unit) {
-            if ($domain === null || ($unit['site_path'] ?? null) === '/var/www/'.$domain) {
+            $unitDomain = null;
+            if (isset($unit['site_path'])) {
+                try {
+                    $unitDomain = (new DomainName(basename($unit['site_path'])))->ascii;
+                } catch (\InvalidArgumentException) {
+                }
+            }
+            if ($domain === null || $unitDomain === $domain) {
                 $relevant[] = $unit['name'];
             }
         }

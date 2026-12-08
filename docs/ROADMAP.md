@@ -7,3 +7,5 @@
 Следующий milestone — **v0.4.0 Site Provisioning**. Конкурентная запись во время ротации отдельно не тестировалась. VM E2E использовал вручную установленный root-owned release; последующая production-установка основным installer подтверждена отдельно. Previous release v0.2.1 сохранён.
 
 Далее по исходному roadmap: read-only импорт и сверка существующих сайтов; планирование изменений с dry-run, locks, backups, validation и rollback; Laravel provisioning/deploy; остальные drivers и серверные технологии. Новые изменяющие операции требуют отдельного review. Helper пока разрешает только healthcheck. Configtest/reload остаются заблокированы до отдельной trust policy для configuration-dependent execution; успешная интеграция healthcheck их не разрешает.
+
+v0.4.0, этап 4.1 реализован: валидируемая domain model, три drivers и детерминированный read-only provisioning plan с конфликтами/unknown. Следующий шаг — авторитетные preflight-наблюдения и registry schema для document root; executor, site create и реальные изменения остаются вне этапа 4.1. Версия CLI пока 0.3.0.
