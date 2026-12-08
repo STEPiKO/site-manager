@@ -36,11 +36,15 @@ final class ResultRenderer
             return;
         }
         $io = new SymfonyStyle($input, $output);
-        $titles = ['info' => 'Server information','status' => 'Server overview','services' => 'System services','doctor' => 'System diagnostics','php' => 'PHP runtimes','site-list' => 'Registered sites','discover' => 'Discovered sites','inspect' => 'Site inspection','site-info' => 'Site information'];
+        $titles = ['info' => 'Server information','status' => 'Server overview','services' => 'System services','doctor' => 'System diagnostics','php' => 'PHP runtimes','site-list' => 'Registered sites','discover' => 'Discovered sites','inspect' => 'Site inspection','site-info' => 'Site information','create' => 'Site provisioning plan'];
         $output->writeln('<info>'.($titles[$topic] ?? 'Inspection').'</info>');
         $output->writeln('');
-        if ($result->status !== 'available') {
+        if ($result->status !== 'available' && $topic !== 'create') {
             $output->writeln($this->color($result->status));
+        }
+        if ($topic === 'create') {
+            $this->provisioning($result, $output);
+            return;
         }
         if (($result->data['sites'] ?? null) === []) {
             $io->text('No registered sites.');
@@ -187,11 +191,102 @@ final class ResultRenderer
         $table = new Table($output);
         $table->setHeaders(['Property','Value'])->setRows($rows)->setColumnMaxWidth(0, 30)->setColumnMaxWidth(1, max(15, (new Terminal())->getWidth() - 38))->render();
     }
+    private function provisioning(InspectionResult $result, OutputInterface $output): void
+    {
+        $data = $result->data;
+        $output->writeln('Read-only plan. Execution is not implemented. No changes were made.');
+        if ($data['errors'] !== []) {
+            $this->section($output, 'Errors');
+            $this->table($output, ['Code','Message'], array_map(static fn (array $error): array => [$error['code'],$error['message']], array_values($data['errors'])));
+            $output->writeln('<fg=red>BLOCKED</> (no plan)');
+            return;
+        }
+        $site = $data['site'];
+        $this->section($output, 'Site');
+        $this->table($output, ['Property','Value'], [
+            ['Domain (Unicode)',$site['domain_unicode']],['Domain (ASCII)',$site['domain_ascii']],
+            ['Driver',$site['driver']],['PHP',$site['php_version'] ?? 'not required'],
+            ['Document root (relative)',$site['document_root']],['Runtime user/group',$site['runtime_identity']],
+        ]);
+        $this->section($output, 'Infrastructure paths');
+        $paths = [];
+        foreach ($data['infrastructure'] as $name => $path) {
+            $paths[] = [$name,$this->planPath($path ?? 'not applicable', $output)];
+        }
+        $this->table($output, ['Property','Value'], $paths, true);
+        $this->section($output, 'Ordered operations (not executed)');
+        $operations = [];
+        foreach ($data['operations'] as $operation) {
+            $operations[] = [$operation['sequence'],$operation['type'],$this->planPath($operation['target'], $output)];
+        }
+        $this->table($output, ['Step','Operation','Target'], $operations);
+        if ($output->isVerbose()) {
+            foreach ($data['operations'] as $operation) {
+                $this->section($output, 'Step '.$operation['sequence'].' parameters');
+                $settings = [];
+                foreach ($operation['settings'] as $key => $value) {
+                    $settings[] = [$key,is_array($value) ? implode(', ', $value) : ($value ?? ($site['driver'] === 'static' && in_array($key, ['php','php_version'], true) ? 'not applicable' : null))];
+                }
+                if ($settings !== []) {
+                    $this->table($output, ['Property','Value'], $settings, true);
+                }
+            }
+        }
+        $counts = ['clear' => 0,'conflict' => 0,'unknown' => 0];
+        $checks = [];
+        foreach ($data['preconditions'] as $check) {
+            ++$counts[$check['state']];
+            if ($output->isVerbose() || $check['state'] !== 'clear') {
+                $checks[] = $check;
+            }
+        }
+        $this->section($output, $output->isVerbose() ? 'Preconditions' : 'Blocking observations');
+        // Одинаковые причины объединены; каждый затронутый ресурс остаётся видимым.
+        $groups = [];
+        foreach ($checks as $check) {
+            $key = $check['state']."\0".$check['reason'];
+            $groups[$key]['state'] = $check['state'];
+            $groups[$key]['reason'] = $check['reason'];
+            $groups[$key]['resources'][] = $check['resource'];
+        }
+        foreach ($groups as $group) {
+            $this->table($output, ['Property','Value'], [[$group['state'],$group['reason']]], true);
+            foreach ($group['resources'] as $resource) {
+                $this->table($output, ['Property','Value'], [['Resource',$this->planPath($resource, $output)]], true);
+            }
+        }
+        $warnings = array_values(array_unique($data['warnings']));
+        // Эта гарантия уже явно показана в начале вывода; JSON сохраняет исходный список.
+        $warnings = array_values(array_filter($warnings, static fn (string $warning): bool => $warning !== 'Read-only proposal; no executor and no resource is created.'));
+        if ($warnings !== []) {
+            $this->section($output, 'Warnings');
+            foreach ($warnings as $warning) {
+                $output->writeln('  '.OutputFormatter::escape(wordwrap($warning, max(20, $this->width() - 2), "\n  ")));
+            }
+        }
+        $this->section($output, 'Readiness');
+        $output->writeln(sprintf('Clear: %d  Conflict: %d  Unknown: %d', $counts['clear'], $counts['conflict'], $counts['unknown']));
+        $output->writeln('<options=bold>['.$this->color(strtoupper($data['readiness'])).']</>');
+        if (!$output->isVerbose()) {
+            $output->writeln('Use -v for operation parameters and full paths; --json for the complete plan.');
+        }
+
+    }
+    private function planPath(string $value, OutputInterface $output): string
+    {
+        $limit = max(20, $this->width() - 12);
+        if ($output->isVerbose() || mb_strlen($value) <= $limit) {
+            return $value;
+        }
+        $marker = $this->unicode() ? '…' : '...';
+        $side = intdiv($limit - mb_strlen($marker), 2);
+        return mb_substr($value, 0, $side).$marker.mb_substr($value, -$side);
+    }
     /**
      * @param list<string> $headers
      * @param list<list<mixed>> $rows
      */
-    private function table(OutputInterface $output, array $headers, array $rows): void
+    private function table(OutputInterface $output, array $headers, array $rows, bool $adaptive = false): void
     {
         if ($rows === []) {
             $output->writeln('No available entries.');
@@ -214,7 +309,11 @@ final class ResultRenderer
         if ($headers === ['Property','Value'] || $headers === ['Metric','Value']) {
             $padding = max(array_map(static fn (array $row): int => mb_strlen($row[0]), $safe));
             foreach ($safe as $row) {
-                $output->writeln('  '.str_pad($row[0], $padding).'  '.$this->color($row[1]));
+                if ($adaptive && $padding + mb_strlen($row[1]) + 4 > $this->width()) {
+                    $output->writeln(['  '.$row[0].':','    '.$this->color($row[1])]);
+                } else {
+                    $output->writeln('  '.str_pad($row[0], $padding).'  '.$this->color($row[1]));
+                }
             } return;
         }
         if (array_sum($widths) + count($headers) * 3 > $this->width()) {
@@ -238,7 +337,7 @@ final class ResultRenderer
     private function color(string $value): string
     {
         $color = match($value) {
-            'active','PASS','default' => 'green','WARN' => 'yellow','FAIL','failed' => 'red','inactive','SKIP','unavailable','not installed','not-observed' => 'gray',default => null
+            'active','PASS','default','READY','clear' => 'green','WARN' => 'yellow','FAIL','failed','BLOCKED','conflict' => 'red','inactive','SKIP','unavailable','not installed','not-observed','unknown' => 'gray',default => null
         };
         return $color === null ? $value : '<fg='.$color.'>'.$value.'</>';
     }

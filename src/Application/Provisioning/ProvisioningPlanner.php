@@ -6,7 +6,7 @@ namespace SiteManager\Application\Provisioning;
 
 use SiteManager\Application\{ProcessRunner,FileReader,ConfigurationRepository,Discovery};
 
-final readonly class ProvisioningPlanner
+final readonly class ProvisioningPlanner implements SitePlanner
 {
     public function __construct(private ProcessRunner $processes, private FileReader $files, private DriverRegistry $drivers = new DriverRegistry())
     {

@@ -31,7 +31,7 @@ final class ProvisioningTest extends TestCase
                 new SiteParameters(...$arguments);
                 self::fail('Unsafe input accepted');
             } catch (\InvalidArgumentException) {
-                self::assertTrue(true);
+                $this->addToAssertionCount(1);
             }
         }
     }
@@ -81,7 +81,7 @@ final class ProvisioningTest extends TestCase
     {
         $plan = (new ProvisioningPlanner(new FakeProcesses('symbolic link'), new MemoryFiles()))->plan(new SiteParameters('example.com', 'php', '8.4'));
         self::assertNotEmpty($plan->conflicts());
-        $checks = array_column($plan->preconditions,'state','resource');
-        self::assertSame(CheckState::Unknown,$checks['PHP CLI 8.4']);
+        $checks = array_column($plan->preconditions, 'state', 'resource');
+        self::assertSame(CheckState::Unknown, $checks['PHP CLI 8.4']);
     }
 }

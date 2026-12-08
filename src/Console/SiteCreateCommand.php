@@ -1,0 +1,214 @@
+<?php
+
+declare(strict_types=1);
+
+namespace SiteManager\Console;
+
+use SiteManager\Application\{DomainName,InspectionResult,Inspector};
+use SiteManager\Application\Provisioning\{DriverRegistry,SiteParameters,SitePlanner};
+use SiteManager\Presentation\ResultRenderer;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Completion\{CompletionInput,CompletionSuggestions};
+use Symfony\Component\Console\Input\{InputArgument,InputInterface,InputOption,StreamableInputInterface};
+use Symfony\Component\Console\Output\OutputInterface;
+use Symfony\Component\Console\Style\SymfonyStyle;
+
+final class SiteCreateCommand extends Command
+{
+    public function __construct(
+        private readonly SitePlanner $planner,
+        private readonly Inspector $inventory,
+        private readonly ResultRenderer $renderer = new ResultRenderer(),
+        private readonly DriverRegistry $drivers = new DriverRegistry(),
+    ) {
+        parent::__construct('create');
+    }
+
+    protected function configure(): void
+    {
+        $this->setDescription('Build a read-only site provisioning plan (execution is not implemented)')
+            ->addArgument('domain', InputArgument::OPTIONAL, 'Domain in Unicode or Punycode')
+            ->addOption('driver', null, InputOption::VALUE_REQUIRED, 'Application driver: laravel, php or static')
+            ->addOption('php', null, InputOption::VALUE_REQUIRED, 'PHP version; installed inventory supplies interactive choices')
+            ->addOption('document-root', null, InputOption::VALUE_REQUIRED, 'Relative public subdirectory (default: public; Laravel: public only)')
+            ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Explicit planning intent; this command is read-only even without this flag')
+            ->addOption('json', null, InputOption::VALUE_NONE, 'Output JSON only; never prompt')
+            ->setHelp(<<<'HELP'
+Execution is not implemented. No files, users, configuration or registry entries are created.
+
+Examples:
+  site create
+  site create пример.рф --driver=laravel --php=8.5 --dry-run
+  site create example.com --driver=php --php=8.4 --document-root=web --no-interaction
+  site create example.com --driver=static --json
+
+Domain and driver are required. PHP drivers also require --php. Missing values are
+requested only in an interactive terminal. --json, --quiet, --no-interaction and
+non-TTY input never prompt. Static rejects --php. Explicit supported PHP versions
+are checked by the planner; inaccessible or missing runtimes block readiness.
+READY describes preconditions only, never executed changes. Exit codes:
+0 ready, 1 blocked/operational failure, 2 invalid input.
+HELP);
+    }
+
+    public function run(InputInterface $input, OutputInterface $output): int
+    {
+        try {
+            return parent::run($input, $output);
+        } catch (\Symfony\Component\Console\Exception\ExceptionInterface) {
+            // Ошибка разбора может возникнуть до чтения --json: используем исходные flags.
+            $safeInput = new \Symfony\Component\Console\Input\ArrayInput([
+                '--json' => $input->hasParameterOption('--json', true),
+                '--dry-run' => $input->hasParameterOption('--dry-run', true),
+            ], new \Symfony\Component\Console\Input\InputDefinition([
+                new InputOption('json', null, InputOption::VALUE_NONE),
+                new InputOption('dry-run', null, InputOption::VALUE_NONE),
+            ]));
+            return $this->failure($safeInput, $output, 'invalid', 'invalid_input', 'Invalid command arguments or options. Use site create --help.', Command::INVALID);
+        }
+    }
+
+    protected function execute(InputInterface $input, OutputInterface $output): int
+    {
+        try {
+            $domain = $this->text($input->getArgument('domain'));
+            $driver = $this->text($input->getOption('driver'));
+            $php = $this->text($input->getOption('php'));
+            $root = $this->text($input->getOption('document-root'));
+            $interactive = $this->canPrompt($input, $output);
+            $io = new SymfonyStyle($input, $output);
+            if ($domain === null && $interactive) {
+                $domain = $io->ask('Domain (Unicode or Punycode)', null, static function (mixed $value): string {
+                    if (!is_string($value)) {
+                        throw new \InvalidArgumentException('Domain is required');
+                    }
+                    // QuestionHelper сохраняет маркеры bracketed paste некоторых терминалов.
+                    // Снимаем только парную внешнюю оболочку; содержимое проверяет DomainName.
+                    if (str_starts_with($value, "\033[200~") && str_ends_with($value, "\033[201~")) {
+                        $value = substr($value, 6, -6);
+                    }
+                    try {
+                        return (new DomainName($value))->unicode;
+                    } catch (\InvalidArgumentException $exception) {
+                        // Не печатаем исходную строку или escape sequences в диагностике.
+                        if (preg_match_all('/[\x00-\x1f\x7f]/', $value, $matches)) {
+                            $codes = array_unique(array_map(static fn (string $byte): string => sprintf('0x%02X', ord($byte)), $matches[0]));
+                            throw new \InvalidArgumentException('Invalid domain: terminal input contains control bytes '.implode(', ', $codes).'.', 0, $exception);
+                        }
+                        if (!preg_match('//u', $value)) {
+                            throw new \InvalidArgumentException('Invalid domain: terminal input is not valid UTF-8.', 0, $exception);
+                        }
+                        throw $exception;
+                    }
+                });
+            }
+            if ($domain === null) {
+                throw new \InvalidArgumentException('Domain is required');
+            }
+            new DomainName($domain);
+            if ($driver === null && $interactive) {
+                $driver = $io->choice('Application driver', $this->drivers->names());
+            }
+            if ($driver === null) {
+                throw new \InvalidArgumentException('--driver is required');
+            }
+            $driver = strtolower(trim($driver));
+            $definition = $this->drivers->get($driver);
+            if ($definition->usesPhp() && $php === null) {
+                if (!$interactive) {
+                    throw new \InvalidArgumentException('--php is required for this driver');
+                }
+                $choices = $this->phpChoices();
+                if ($choices === []) {
+                    return $this->failure($input, $output, 'unavailable', 'php_inventory_unavailable', 'No supported installed PHP CLI/FPM runtime is available for selection. Supply --php explicitly to inspect a blocked plan.', Command::FAILURE);
+                }
+                $php = $io->choice('PHP version (installed CLI and FPM)', $choices);
+            }
+            $site = new SiteParameters($domain, $driver, $php, $root);
+        } catch (\InvalidArgumentException $exception) {
+            return $this->failure($input, $output, 'invalid', 'invalid_input', $exception->getMessage(), Command::INVALID);
+        } catch (\Throwable) {
+            return $this->failure($input, $output, 'unavailable', 'input_unavailable', 'Input or runtime requirements are unavailable.', Command::FAILURE);
+        }
+        try {
+            $plan = $this->planner->plan($site);
+            $status = $plan->isReady() ? 'ready' : 'blocked';
+            $data = array_replace($this->baseData($input), $plan->toArray());
+            $this->renderer->render(new InspectionResult($status, $data), $input, $output, 'create');
+            return $plan->isReady() ? Command::SUCCESS : Command::FAILURE;
+        } catch (\Throwable) {
+            return $this->failure($input, $output, 'unavailable', 'planning_failed', 'Unable to obtain a provisioning plan. No changes were made.', Command::FAILURE);
+        }
+    }
+
+    public function complete(CompletionInput $input, CompletionSuggestions $suggestions): void
+    {
+        if ($input->mustSuggestOptionValuesFor('driver')) {
+            $suggestions->suggestValues($this->drivers->names());
+        }
+        if ($input->mustSuggestOptionValuesFor('document-root')) {
+            $suggestions->suggestValue('public');
+        }
+        if ($input->mustSuggestOptionValuesFor('php') && $input->getOption('driver') !== 'static') {
+            $suggestions->suggestValues($this->phpChoices());
+        }
+    }
+
+    /** @return list<string> */
+    private function phpChoices(): array
+    {
+        try {
+            $result = $this->inventory->inspect('php');
+            $choices = [];
+            foreach ($result->data['versions'] ?? [] as $version) {
+                $name = $version['version'] ?? null;
+                if (in_array($name, ['8.4','8.5'], true) && ($version['fpm_installed'] ?? false) === true
+                    && is_string($version['cli'] ?? null) && preg_match('/^'.preg_quote($name, '/').'\./', $version['cli'])) {
+                    $choices[] = $name;
+                }
+            }
+            $choices = array_values(array_unique($choices));
+            sort($choices, SORT_STRING);
+            return $choices;
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    private function text(mixed $value): ?string
+    {
+        if ($value !== null && !is_string($value)) {
+            throw new \InvalidArgumentException('Expected a string argument or option');
+        }
+        return $value;
+    }
+
+    private function canPrompt(InputInterface $input, OutputInterface $output): bool
+    {
+        if (!$input->isInteractive() || $input->getOption('json') || $output->isQuiet()) {
+            return false;
+        }
+        // В тестах QuestionHelper получает отдельный input stream; в CLI нужен TTY.
+        if ($input instanceof StreamableInputInterface && $input->getStream() !== null) {
+            return true;
+        }
+        return defined('STDIN') && stream_isatty(STDIN);
+    }
+
+    /** @return array<string,mixed> */
+    private function baseData(InputInterface $input): array
+    {
+        return ['schema_version' => 1, 'mode' => 'plan', 'read_only' => true, 'execution_supported' => false,
+            'dry_run_requested' => (bool)$input->getOption('dry-run'), 'readiness' => null,
+            'site' => null, 'infrastructure' => null, 'operations' => [], 'preconditions' => [],
+            'conflicts' => [], 'unknown' => [], 'warnings' => [], 'errors' => []];
+    }
+
+    private function failure(InputInterface $input, OutputInterface $output, string $status, string $code, string $message, int $exitCode): int
+    {
+        $data = $this->baseData($input);
+        $data['errors'] = [['code' => $code, 'message' => $message]];
+        $this->renderer->render(new InspectionResult($status, $data), $input, $output, 'create');
+        return $exitCode;
+    }
+}

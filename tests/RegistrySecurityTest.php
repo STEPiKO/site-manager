@@ -33,7 +33,7 @@ final class RegistrySecurityTest extends TestCase
                 new SiteParameters('example.com', 'php', '8.4', $root);
                 self::fail('Unsafe root accepted');
             } catch (\InvalidArgumentException) {
-                self::assertTrue(true);
+                $this->addToAssertionCount(1);
             }
         }
     }
@@ -47,14 +47,14 @@ final class RegistrySecurityTest extends TestCase
                 new DomainName($bad);
                 self::fail('Oversize accepted');
             } catch (\InvalidArgumentException) {
-                self::assertTrue(true);
+                $this->addToAssertionCount(1);
             }
         }
     }
     public function testUnavailableAndInvalidRegistry(): void
     {
         $files = new class () implements FileReader {
-            public function entries(string $directory): ?array
+            public function entries(string $directory): array
             {
                 return ['example.com.yaml'];
             }
@@ -109,7 +109,7 @@ final class RegistrySecurityTest extends TestCase
             clearstatcache();
             self::assertSame(RegistryState::Unavailable, (new ConfigurationRepository($files))->lookup('example.com')->state);
         } finally {
-            chmod($path,0600);
+            chmod($path, 0600);
             unlink($path);
             unlink($directory.'/target');
             rmdir($directory);

@@ -65,3 +65,36 @@ UTF-8 locale включает Unicode-шкалы, остальные locale ис
 Doctor дополнен helper.healthcheck, nginx.configtest, php.fpm.configtest 8.4/8.5. PASS только для ok; failed → FAIL, unavailable/timeout/malformed/busy/invalid → SKIP с причиной. Старые checks/startup/diagnostics сохраняются. Отдельных CLI-команд и привилегированного режима PHP нет. Dry-run доступен в протоколе helper и ничего не запускает; dry_run не считается подтверждением успешной проверки.
 
 Hardening 0.3.0: configtest отключены. Doctor вызывает только helper.healthcheck, привилегированную валидацию конфигураций показывает SKIP с причиной. Версия и JSON protocol остаются прежними.
+
+## v0.4.0, этап 4.2 — site create (CLI & Dry-run)
+
+Команда **всегда только планирует**, с --dry-run или без него. Execution ещё не реализован: файлы, каталоги, пользователи, сервисы и записи реестра не создаются; sudo/helper не вызываются.
+
+```sh
+site create
+site create пример.рф --driver=laravel --php=8.5 --dry-run
+site create example.com --driver=php --php=8.4 --document-root=web/assets -n
+site create example.com --driver=static --json
+site create --help
+```
+
+Domain — optional argument синтаксиса, но обязателен для плана. Обязателен --driver=laravel|php|static; Laravel/PHP требуют --php. Пропущенные значения запрашиваются мастером только в интерактивном терминале. --json, --quiet, --no-interaction и non-TTY отключают вопросы; отсутствие обязательного значения — invalid input. Document root по умолчанию public; Laravel допускает только public. Static отвергает явно заданный --php. Все ограничения DomainName/SiteParameters сохраняются, Unicode/Punycode дают общую canonical identity.
+
+Мастер и completion предлагают только поддерживаемые 8.4/8.5, обнаруженные существующим PHP inventory с CLI и FPM binary. Если выбрать нечего, мастер завершается operational failure, ничего не устанавливает. Явно заданная поддерживаемая --php допускает построение плана даже при недоступном inventory; planner independently проверяет binaries, а missing/unavailable остаются unknown и блокируют readiness. Работающая FPM-служба не требуется для выбора установленного runtime.
+
+Обычный вывод: Unicode/ASCII domain, driver, PHP, относительный document root, runtime identity, infrastructure paths, упорядоченные операции и settings, preconditions/conflicts/unknown/warnings. Итог READY или BLOCKED. READY означает только проверенные preconditions, не исполнение. Проверенный planner этапа 4.1 сохраняет обязательные unknown для NSS/configuration coverage и FPM budget: на этом этапе реальные планы остаются BLOCKED до авторитетных проверок. READY-ветка покрыта тестовым контролируемым планом, обхода unknown в CLI нет.
+
+Exit codes: **0** — ready plan; **1** — blocked plan или operational failure; **2** — invalid input/синтаксис. Коды остальных команд не меняются. --quiet подавляет вывод и вопросы, включая JSON; --no-ansi убирает оформление. -v/-vv/-vvv поддерживаются стандартно, без дополнительных INFO-событий create. Длинные идентификаторы выводятся вертикально без внесённых переносов.
+
+### JSON create: schema_version 1
+
+stdout содержит единственный объект `status`/`data`; prompts, ANSI и INFO-логи отсутствуют. status: `ready`, `blocked`, `invalid`, `unavailable`. data имеет постоянные ключи:
+
+- schema_version (integer), mode="plan", read_only=true, execution_supported=false, dry_run_requested (boolean);
+- readiness (`ready`/`blocked` либо null при отсутствии плана);
+- site и infrastructure (objects либо null при ошибке);
+- operations, preconditions, conflicts, unknown, warnings, errors (arrays, включая пустые).
+
+site: domain_ascii/domain_unicode/driver/document_root/runtime_identity — strings, php_version — string|null. infrastructure: source/document_root/runtime/logs/nginx/nginx_enabled/registry — strings, fpm_pool/fpm_socket — string|null. Operations сохраняют порядок: sequence (integer, с 1), type/target (strings), settings (object). Checks: resource/state/reason, state=`clear|conflict|unknown`. Warnings — strings; errors — objects code/message. Ошибки ввода не содержат частичный план; operational failures не раскрывают внутренние exception messages. Существующие JSON-контракты других команд не меняются.
+
+Bash/Zsh используют штатную Symfony completion: create, options, --driver и --document-root=public; --php — наблюдаемые установленные версии (для Static не предлагаются). После обновления можно повторно сгенерировать скрипты `site completion bash` / `site completion zsh` по процедуре выше. `make test-completion PHP_VERSION=8.4` проверяет command/option/value suggestions, PHP inventory проверяется fake-adapter тестами.

@@ -6,6 +6,11 @@ namespace SiteManager\Application\Provisioning;
 
 final class DriverRegistry
 {
+    /** @return list<string> */
+    public function names(): array
+    {
+        return ['laravel','php','static'];
+    }
     public function get(string $name): SiteDriver
     {
         return match($name) {

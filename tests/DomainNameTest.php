@@ -31,7 +31,7 @@ final class DomainNameTest extends TestCase
                 new DomainName($input);
                 self::fail('Accepted '.$input);
             } catch (\InvalidArgumentException) {
-                self::assertTrue(true);
+                $this->addToAssertionCount(1);
             }
         }
     }
@@ -53,6 +53,6 @@ final class DomainNameTest extends TestCase
         $domain = implode('.', array_fill(0, 4, str_repeat('a', 62)));
         self::assertSame(251, strlen((new DomainName($domain))->ascii));
         $this->expectException(\InvalidArgumentException::class);
-        new SiteParameters($domain,'static');
+        new SiteParameters($domain, 'static');
     }
 }

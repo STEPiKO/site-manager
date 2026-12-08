@@ -15,7 +15,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 
 final class CliFactory
 {
-    public static function create(string $name, ?Inspector $inspector = null): Application
+    public static function create(string $name, ?Inspector $inspector = null, ?Provisioning\SitePlanner $planner = null): Application
     {
         $inspector ??= new Inspector(new LocalProcessRunner(), new LocalFileReader(), new \SiteManager\Infrastructure\ProcessPrivilegeGateway());
         $logger = new \Monolog\Logger('site-manager');
@@ -52,6 +52,12 @@ final class CliFactory
                 return $result['status'] === 'available' ? Command::SUCCESS : Command::FAILURE;
             });
             $app->add($command);
+        }
+        if ($name === 'site') {
+            $app->add(new \SiteManager\Console\SiteCreateCommand(
+                $planner ?? new Provisioning\ProvisioningPlanner(new LocalProcessRunner(), new LocalFileReader()),
+                $inspector,
+            ));
         }
         return $app;
     }
