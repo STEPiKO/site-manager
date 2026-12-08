@@ -107,7 +107,7 @@ HELP);
             }
             new DomainName($domain);
             if ($driver === null && $interactive) {
-                $driver = $io->choice('Application driver', $this->drivers->names());
+                $driver = SafeChoice::ask($io, 'Application driver', $this->drivers->names());
             }
             if ($driver === null) {
                 throw new \InvalidArgumentException('--driver is required');
@@ -122,7 +122,7 @@ HELP);
                 if ($choices === []) {
                     return $this->failure($input, $output, 'unavailable', 'php_inventory_unavailable', 'No supported installed PHP CLI/FPM runtime is available for selection. Supply --php explicitly to inspect a blocked plan.', Command::FAILURE);
                 }
-                $php = $io->choice('PHP version (installed CLI and FPM)', $choices);
+                $php = SafeChoice::ask($io, 'PHP version (installed CLI and FPM)', $choices);
             }
             $site = new SiteParameters($domain, $driver, $php, $root);
         } catch (\InvalidArgumentException $exception) {

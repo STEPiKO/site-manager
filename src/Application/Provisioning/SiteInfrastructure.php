@@ -21,8 +21,8 @@ final readonly class SiteInfrastructure
         $this->publicRoot = $this->source.($site->documentRoot === '.' ? '' : '/'.$site->documentRoot);
         $this->runtime = '/var/lib/sites/'.$site->domain;
         $this->logs = '/var/log/sites/'.$site->domain;
-        $this->nginx = '/etc/nginx/sites-available/'.$site->domain;
-        $this->enabled = '/etc/nginx/sites-enabled/'.$site->domain;
+        $this->nginx = '/etc/nginx/sites-available/'.$site->domain.'.conf';
+        $this->enabled = '/etc/nginx/sites-enabled/'.$site->domain.'.conf';
         $this->registry = '/etc/site-manager/sites/'.$site->domain.'.yaml';
         $this->pool = $site->phpVersion === null ? null : '/etc/php/'.$site->phpVersion.'/fpm/pool.d/'.$site->identity.'.conf';
         $this->socket = $site->phpVersion === null ? null : '/run/php/php'.$site->phpVersion.'-fpm-'.$site->identity.'.sock';

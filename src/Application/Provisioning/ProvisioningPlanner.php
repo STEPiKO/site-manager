@@ -29,14 +29,21 @@ final readonly class ProvisioningPlanner implements SitePlanner
                 continue;
             }
             foreach (explode("\0", $inventory) as $entry) {
-                $candidate = $directory === '/etc/site-manager/sites' ? preg_replace('/\.yaml$/', '', $entry) : $entry;
-                try {
-                    $alias = new \SiteManager\Application\DomainName((string)$candidate);
-                } catch (\InvalidArgumentException) {
-                    continue;
-                }
-                if ($alias->ascii === $site->domain) {
-                    $checks[] = new PlanCheck($directory.'/'.$entry, CheckState::Conflict, 'Existing canonical or legacy domain alias; no automatic migration');
+                $candidates = match ($directory) {
+                    '/etc/site-manager/sites' => [preg_replace('/\.yaml$/', '', $entry)],
+                    '/etc/nginx/sites-available', '/etc/nginx/sites-enabled' => [$entry,preg_replace('/\.conf$/', '', $entry)],
+                    default => [$entry],
+                };
+                foreach (array_unique($candidates) as $candidate) {
+                    try {
+                        $alias = new \SiteManager\Application\DomainName((string)$candidate);
+                    } catch (\InvalidArgumentException) {
+                        continue;
+                    }
+                    if ($alias->ascii === $site->domain) {
+                        $checks[] = new PlanCheck($directory.'/'.$entry, CheckState::Conflict, 'Existing canonical or legacy domain alias; no automatic migration');
+                        break;
+                    }
                 }
             }
         }
@@ -71,9 +78,10 @@ final readonly class ProvisioningPlanner implements SitePlanner
             $checks[] = new PlanCheck('FPM resource budget', CheckState::Unknown, 'Global process.max=4 per version is a supplied baseline, not an observed available budget');
         }
         $operations = [new PlanOperation(OperationType::Identity, $site->identity, ['group' => $site->identity,'shell' => '/usr/sbin/nologin','system' => true])];
-        foreach ([$infra->source => 'web',$infra->runtime => $site->identity,$infra->logs => $site->identity] as $path => $owner) {
+        foreach ([$infra->source => 'web',$infra->runtime => $site->identity] as $path => $owner) {
             $operations[] = new PlanOperation(OperationType::Directory, $path, ['owner' => $owner]);
         }
+        $operations[] = new PlanOperation(OperationType::Directory, $infra->logs, ['owner' => 'root','group' => 'adm','mode' => '0750']);
         $operations[] = new PlanOperation(OperationType::Access, $infra->source, ['source_owner' => 'web','runtime_user' => $site->identity,'runtime_read_only' => true,'writable_paths' => array_map(static fn (string $path): string => $infra->source.'/'.$path, $driver->writablePaths()),'nginx_user' => 'www-data','nginx_public_root' => $infra->publicRoot,'deny_private_paths' => ['.git','.env','.env.*','*.key','*.pem']]);
         $operations[] = new PlanOperation(OperationType::Nginx, $infra->nginx, ['domain' => $site->domain,'root' => $infra->publicRoot,'enabled_path' => $infra->enabled,'php_policy' => $driver->phpPolicy(),'validate_before_apply' => true]);
         if ($infra->pool !== null && $infra->socket !== null) {

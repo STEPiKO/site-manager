@@ -167,7 +167,7 @@ final class SiteCreateCommandTest extends TestCase
                     $output .= $buffer;
                     if (!$sent && str_contains($output, ' > ')) {
                         $sent = true;
-                        $input->write($answer."\n2\n");
+                        $input->write($answer."\n\033]0;INJECTED_DRIVER\007\n2\n");
                     }
                 });
                 $input->close();
@@ -176,6 +176,9 @@ final class SiteCreateCommandTest extends TestCase
                 self::assertStringContainsString($ascii, $output);
                 self::assertStringContainsString('BLOCKED', $output);
                 self::assertStringNotContainsString('Invalid domain', $output);
+                // Kernel echo может показывать ^[; само приложение не выводит OSC.
+                self::assertStringNotContainsString("\033]0;INJECTED_DRIVER", $output);
+                self::assertStringContainsString('Invalid choice. Select a listed index or value.', $output);
             }
         }
     }
@@ -267,6 +270,74 @@ final class SiteCreateCommandTest extends TestCase
             $tester->execute($args + ['--json' => true], ['verbosity' => OutputInterface::VERBOSITY_VERBOSE]);
             self::assertSame($normalJson, $tester->getDisplay());
             self::assertNull(json_decode($normalJson, true)['data']['site']['php_version']);
+        }
+    }
+
+    public function testSafeDriverAndPhpChoices(): void
+    {
+        $invalid = ["\033", "\033]0;INJECTED_TITLE\007", "\033[31mINJECTED_CSI", '<error>INJECTED_MARKUP</error>', "\xFF\xFE", 'invalid-choice'];
+        foreach ([false,true] as $decorated) {
+            foreach ($invalid as $answer) {
+                $planner = new FakeSitePlanner();
+                $tester = $this->tester($planner, $this->inventory());
+                $tester->setInputs([$answer,'1',$answer,'8.4']);
+                self::assertSame(1, $tester->execute(['domain' => 'example.com'], ['interactive' => true,'decorated' => $decorated,'capture_stderr_separately' => true]));
+                self::assertSame('php', $planner->requests[0]->driver);
+                self::assertSame('8.4', $planner->requests[0]->phpVersion);
+                $display = $tester->getDisplay().$tester->getErrorOutput();
+                self::assertSame(2, substr_count($display, 'Invalid choice. Select a listed index or value.'));
+                foreach (['INJECTED_TITLE','INJECTED_CSI','INJECTED_MARKUP','invalid-choice',"\xFF", "\033]0;"] as $injected) {
+                    self::assertStringNotContainsString($injected, $display);
+                }
+                if (!$decorated) {
+                    self::assertStringNotContainsString("\033", $display);
+                }
+            }
+        }
+    }
+
+    public function testSafeChoiceDefaultsAndMissingDefault(): void
+    {
+        $command = new \Symfony\Component\Console\Command\Command('choices');
+        $command->setCode(static function ($input, $output): int {
+            $io = new \Symfony\Component\Console\Style\SymfonyStyle($input, $output);
+            $output->writeln(\SiteManager\Console\SafeChoice::ask($io, 'Driver', ['laravel','php','static'], 'php'));
+            $output->writeln(\SiteManager\Console\SafeChoice::ask($io, 'PHP', ['8.4','8.5'], 0));
+            $output->writeln(\SiteManager\Console\SafeChoice::ask($io, 'No default', ['static']));
+            return 0;
+        });
+        $tester = new CommandTester($command);
+        $tester->setInputs(['','','','static']);
+        self::assertSame(0, $tester->execute([], ['interactive' => true]));
+        self::assertStringContainsString("php\n", $tester->getDisplay());
+        self::assertStringContainsString("8.4\n", $tester->getDisplay());
+        self::assertSame(1, substr_count($tester->getDisplay(), 'Invalid choice. Select a listed index or value.'));
+    }
+
+    public function testSafeChoiceRealPty(): void
+    {
+        $input = new \Symfony\Component\Process\InputStream();
+        // Отключаем echo драйвера TTY: проверяем вывод приложения, а не эхо терминала.
+        $process = new \Symfony\Component\Process\Process(['/bin/bash','-c','stty -echo; exec "$@"','choice-test',PHP_BINARY,__DIR__.'/fixtures/safe_choice.php']);
+        $process->setPty(true);
+        $process->setInput($input);
+        $process->setTimeout(10);
+        $output = '';
+        $sent = false;
+        $invalid = "\033\n\033]0;INJECTED_TITLE\007\n\033[31mINJECTED_CSI\n<error>INJECTED_MARKUP</error>\n\xFF\xFE\ninvalid-choice\n";
+        $process->run(static function (string $type, string $buffer) use (&$output, &$sent, $input, $invalid): void {
+            $output .= $buffer;
+            if (!$sent && str_contains($output, ' > ')) {
+                $sent = true;
+                $input->write($invalid."1\n".$invalid."8.4\n");
+            }
+        });
+        $input->close();
+        self::assertSame(0, $process->getExitCode(), $output);
+        self::assertSame(12, substr_count($output, 'Invalid choice. Select a listed index or value.'));
+        self::assertStringContainsString('Selected: php 8.4', $output);
+        foreach (["\033", "\007", "\xFF", 'INJECTED', 'invalid-choice'] as $injected) {
+            self::assertStringNotContainsString($injected, $output);
         }
     }
 

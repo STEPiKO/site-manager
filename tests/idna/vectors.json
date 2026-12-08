@@ -1,0 +1,200 @@
+[
+  {
+    "id": "example.com",
+    "input": "example.com",
+    "ascii": "example.com",
+    "icu": true
+  },
+  {
+    "id": "пример.рф",
+    "input": "пример.рф",
+    "ascii": "xn--e1afmkfd.xn--p1ai",
+    "icu": true
+  },
+  {
+    "id": "термоосина.рф",
+    "input": "термоосина.рф",
+    "ascii": "xn--80ajjpgeanme.xn--p1ai",
+    "icu": true
+  },
+  {
+    "id": "сессия-под-ключ.рф",
+    "input": "сессия-под-ключ.рф",
+    "ascii": "xn-----klccpphuiqba0gveh.xn--p1ai",
+    "icu": true
+  },
+  {
+    "id": "личный.пример.рф",
+    "input": "личный.пример.рф",
+    "ascii": "xn--h1acej3cza.xn--e1afmkfd.xn--p1ai",
+    "icu": true
+  },
+  {
+    "id": "café.fr",
+    "input": "café.fr",
+    "ascii": "xn--caf-dma.fr",
+    "icu": true
+  },
+  {
+    "id": "faß.de",
+    "input": "faß.de",
+    "ascii": "xn--fa-hia.de",
+    "icu": true
+  },
+  {
+    "id": "אבג.test",
+    "input": "אבג.test",
+    "ascii": "xn--4dbcd.test",
+    "icu": true
+  },
+  {
+    "id": "punycode",
+    "input": "xn--e1afmkfd.xn--p1ai",
+    "ascii": "xn--e1afmkfd.xn--p1ai",
+    "icu": true
+  },
+  {
+    "id": "uppercase",
+    "input": "ПРИМЕР.РФ",
+    "ascii": "xn--e1afmkfd.xn--p1ai",
+    "icu": true
+  },
+  {
+    "id": "trailing-dot",
+    "input": "example.com.",
+    "ascii": "example.com",
+    "icu": true
+  },
+  {
+    "id": "nfd",
+    "input": "café.fr",
+    "ascii": "xn--caf-dma.fr",
+    "icu": true
+  },
+  {
+    "id": "label63",
+    "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.test",
+    "ascii": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.test",
+    "icu": true
+  },
+  {
+    "id": "label64",
+    "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.test",
+    "ascii": null,
+    "icu": true
+  },
+  {
+    "id": "domain253",
+    "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "ascii": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "icu": true
+  },
+  {
+    "id": "domain254",
+    "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "ascii": null,
+    "icu": true
+  },
+  {
+    "id": "invalid-16",
+    "input": "xn--.ru",
+    "ascii": null,
+    "icu": true
+  },
+  {
+    "id": "invalid-17",
+    "input": "xn--a.ru",
+    "ascii": null,
+    "icu": true
+  },
+  {
+    "id": "invalid-18",
+    "input": "aא.test",
+    "ascii": null,
+    "icu": true
+  },
+  {
+    "id": "invalid-19",
+    "input": "a‍b.test",
+    "ascii": null,
+    "icu": true
+  },
+  {
+    "id": "invalid-20",
+    "input": "a‌b.test",
+    "ascii": null,
+    "icu": true
+  },
+  {
+    "id": "invalid-21",
+    "input": "ab--cd.test",
+    "ascii": null,
+    "icu": true
+  },
+  {
+    "id": "invalid-22",
+    "input": "a_b.test",
+    "ascii": null,
+    "icu": true
+  },
+  {
+    "id": "invalid-23",
+    "input": "example.com..",
+    "ascii": null,
+    "icu": true
+  },
+  {
+    "id": "malicious-24",
+    "input": "../example.com",
+    "ascii": null,
+    "icu": false
+  },
+  {
+    "id": "malicious-25",
+    "input": "https://example.com",
+    "ascii": null,
+    "icu": false
+  },
+  {
+    "id": "malicious-26",
+    "input": "example.com:80",
+    "ascii": null,
+    "icu": false
+  },
+  {
+    "id": "malicious-27",
+    "input": "*.example.com",
+    "ascii": null,
+    "icu": false
+  },
+  {
+    "id": "malicious-28",
+    "input": "example.com;id",
+    "ascii": null,
+    "icu": false
+  },
+  {
+    "id": "malicious-29",
+    "input": "example.com\n",
+    "ascii": null,
+    "icu": false
+  },
+  {
+    "id": "malicious-30",
+    "input": "example.com\u0000",
+    "ascii": null,
+    "icu": false
+  },
+  {
+    "id": "malicious-31",
+    "input": "example.com/../private",
+    "ascii": null,
+    "icu": false
+  },
+  {
+    "id": "malicious-32",
+    "input": "127.0.0.1",
+    "ascii": null,
+    "icu": false
+  }
+]

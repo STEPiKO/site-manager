@@ -146,3 +146,59 @@ SiteCreateCommand переиспользует ProvisioningPlanner через Si
 Presentation: одна таблица ordered operations, подробные settings только -v, группировка checks по state/reason без дублирующего Unknown observations, Clear/Conflict/Unknown counters и выделенный READY/BLOCKED. По умолчанию показываются блокирующие checks, -v включает clear. Длинные пути сокращаются с явным маркером; -v/JSON сохраняют полные значения. Static PHP/FPM отображаются not required/not applicable, включая registry operation; JSON null сохранён. Убрано повторение read-only warning, остальные ограничения сохранены.
 
 Регрессии: полный wizard в PTY для обоих доменов (обычный ввод и paste), non-interactive stdin, безопасная диагностика invalid input, default/verbose, ширина 60/80/120, длина строк infrastructure paths, неизменность JSON при verbosity, static semantics. Реальные smoke tests выполнены в workspace84, включая default и -v. make check PHP_VERSION=8.4: 53 теста/706 assertions, PHPStan и PHP-CS-Fixer PASS. Helper, installer, Docker, security policy и production не изменялись. Следующий шаг — review этапа 4.2; исполнение плана отсутствует.
+
+## Security Review 4.2 — безопасные ошибки interactive choices
+
+MEDIUM finding устранён: driver/PHP используют общий SafeChoice с ChoiceQuestion и фиксированным сообщением Invalid choice. Select a listed index or value. Пользовательский ответ не интерполируется в ошибку. Редактор autocomplete ответов отключён, чтобы исключить повторный вывод введённых байтов; index/value selection, повторный запрос и defaults сохранены. Shell completion не менялся. Проверены остальные prompts/validation exceptions: DomainName/DocumentRoot/driver/runtime ошибки имеют фиксированный текст, interactive domain diagnostic выводит только hex-коды контролов; renderer экранирует validation errors. IDNA и bracketed paste policy не изменены.
+
+Регрессии для обоих choices: ESC, OSC, ANSI CSI, Symfony markup, invalid UTF-8, обычный invalid choice, decorated/no-ansi вывод, восстановление после ошибки, defaults по значению/индексу и отсутствие default. Реальные CLI/PTY тесты в workspace84: OSC в полном bin/site wizard; отдельный процесс с общими driver/PHP prompts (фиксированные choices без зависимости от локального FPM) проверяет отсутствие injected bytes в фактическом stdout/stderr. Echo TTY отключён в этом тесте для отделения вывода приложения от kernel echo. make check PHP_VERSION=8.4: 56 тестов/852 assertions, PHPStan и PHP-CS-Fixer PASS. JSON, exit codes, quiet и read-only behavior сохранены. Helper, installer, Docker и production не изменялись. Следующий шаг — повторный security review 4.2.
+
+## Этап 4.2 — подтверждённые Debian VM smoke tests и финальный review
+
+По результатам реальных VM-проверок, предоставленным пользователем: Debian 13.8 ARM64, Nginx 1.26.3, PHP CLI/FPM 8.4.28, ICU 76.1.
+
+- Laravel: Unicode/Punycode дают идентичные infrastructure paths, runtime identity и preconditions — 11 clear, 0 conflicts, 4 unknown. Unknown сохраняют BLOCKED.
+- Static с существующим source directory: 6 clear, 2 conflicts, 3 unknown, BLOCKED. Тестовый конфликтующий каталог после проверки удалён.
+- Interactive Laravel wizard и PHP inventory работают.
+- Development checks: 56 tests / 852 assertions, PHPStan и PHP-CS-Fixer PASS.
+- Final independent static security review: READY, findings 0. Предыдущая запись об ожидании повторного review является исторической; review этапа 4.2 завершён.
+
+При проектировании будущего privileged preflight root-доступ не считается достаточным доказательством полноты наблюдений: доступность чтения не доказывает понимание и охват всех конфигураций. Неизвестные или неподдерживаемые конфигурации должны оставаться BLOCKED; unknown нельзя автоматически превращать в clear при выполнении от root. READY security review относится к реализации этапа 4.2, а не к готовности конкретного provisioning plan или наличию executor.
+
+История сохранена append-only. В этой сессии изменена только документация; VM-проверки и development tests повторно не запускались. Следующий шаг — проектирование privileged preflight с явными границами поддерживаемых конфигураций и доказательствами полноты наблюдений.
+
+## 4.3.1 — Protocol v2 & IDNA: исследование, остановка до trust decision
+
+Изучены текущие DTO/PrivilegeGateway, helper, DomainName/DocumentRoot, planner и документация. По официальным исходникам ICU 76.1 проверены предполагаемые C signatures/UIDNAInfo/flags, описаны требования versioned symbols и round-trip. В workspace84 фактически PHP 8.4.28, ICU 74.2, aarch64; libicuuc 76.1 отсутствует. Проверка native ABI/поведения целевой ICU 76.1 на amd64/ARM64 не выполнялась.
+
+Использовано явное условие задания «если безопасность ICU-binding нельзя обосновать, остановись»: absolute .so path и post-load version check не подтверждают доверенное разрешение транзитивных зависимостей и ICU data до исполнения native-кода. Требуется явное решение о включении системного loader/ICU/dependencies/data в доверенную базу либо выборе другого подхода. Это ограничение обоснования будущего binding, не finding об эксплуатации существующего helper. Альтернативы и предпосылки добавлены в SECURITY/ARCHITECTURE/DECISIONS.
+
+Код не изменён: v2 codec/DTO, Python validation, shared vectors, trust profile и новые infrastructure paths НЕ реализованы; рабочий v1 и allowlist неизменны. Этап 4.3.1 не завершён. Базовые regression checks через Laradock PHP 8.4: make check PASS — 56 tests / 852 assertions, PHPStan и PHP-CS-Fixer PASS. Python unittest discover: tests/helper — 10 PASS; tests/installer — 13 PASS. Эти результаты не являются проверкой отсутствующего v2/binding. Зависимости, helper, installer, Docker и production не изменялись. Следующий шаг — согласовать ICU trust assumptions и проверку на отдельной Debian 13/ICU 76.1 VM, затем возобновить реализацию 4.3.1.
+
+## 4.3.1A/4.3.1B — offline Protocol v2 и standalone ABI harness
+
+Пользователь подтвердил границы: A — offline v2/independent parameter validation; B — non-root ICU 76.1 harness без допуска binding в production. Предоставленные VM-сведения: Debian 13.8 ARM64, libicu76:arm64 76.1-4, libc6:arm64 2.41-12+deb13u5, Python 3.13.5, PHP intl ICU/Data 76.1 и Unicode 16.0; dpkg -V libicu76 libc6 без расхождений. Непривилегированный CDLL системной libicuuc.so.76 успешен, шесть symbols _76 доступны, ldd показывает системные ICU data/C++/libm/libgcc/libc/loader paths. Эти факты не считаются ABI/trust proof.
+
+A: добавлены PreflightRequest/Response/Check/Codec, независимый offline helper/preflight_protocol.py, профиль debian13-managed-v1. Exact fields/types, duplicate decoded keys rejection, separate limits, immutable PHP DTO, canonical ASCII syntax/driver/PHP/root validation, SHA256 identity и fixed paths. Только readiness=blocked, snapshot=null/evidence=[]; ok не означает READY. A-label IDNA validation в Python пока unknown: production ICU binding отсутствует. v1 DTO/gateway/helper/allowlist/installer не менялись; v2 не подключён к CLI или privileged dispatch. PHP planner теперь предлагает logs root:adm 0750 и Nginx {domain}.conf, обнаруживает legacy Unicode/ASCII filenames без миграции.
+
+B: tests/idna содержит C ABI probe, standalone ctypes harness, standalone PHP DomainName report и общие vectors. Проверки layout до native load, signatures/symbol suffix, version/Unicode, преобразования и round-trip, ошибки ICU/IDNA, output overflow, memory guards, repeated open/close; native worker непривилегированный, isolated mode/очищенное окружение/timeout. Инструкция VM-прогона — tests/idna/README.md; нужны уже установленные compiler/pkg-config/ICU 76.1 headers, автоматической установки нет. PASS всегда содержит trusted_binding=false и не разрешает root loading.
+
+Локальные проверки workspace84: make check PHP_VERSION=8.4 PASS — 61 tests / 932 assertions, PHPStan и PHP-CS-Fixer PASS. Python tests/helper: 15 PASS, tests/installer: 13 PASS. C probe собран с -Wall -Wextra -Werror: ICU 74.2, size 16, alignment 4, offsets 0/2/3/4/8/12, widths 1/4/4/8, flags 62. Harness отверг этот неподдерживаемый report (exit 2), без fallback. Успешные target ICU 76.1 conversions на VM ещё НЕ выполнены нами. Следующий шаг — получить отчёт harness на ARM64 VM; затем отдельные amd64 ABI/parity и trust review. История сохранена append-only; зависимости, Docker, sudoers, production installer и production не изменялись. Полная 4.3.1/privileged preflight пока не завершены.
+
+## 4.3.1B — ICU 76.1 ARM64 integration PASS
+
+По предоставленным пользователем результатам реального прогона на Debian 13.8 ARM64 от непривилегированного web: GCC 14.2.0, libicu-dev/libicu76 76.1-4; ICU header/runtime 76.1, Unicode 16.0. C ABI report: UIDNAInfo size=16, alignment=4, offsets=[0,2,3,4,8,12], widths=[1,4,4,8], flags=62.
+
+Harness завершился с exit code 0: status=pass, abi_report_matched=true, php_parity=true; все 25 results.pass=true; trusted_binding=false. **ARM64 ABI/IDNA integration: PASS.** Предыдущая запись об ожидании ARM64 отчёта является исторической; отчёт теперь получен.
+
+Результат не переносится на amd64 и не разрешает privileged binding/root loading. Отдельные amd64 ABI/IDNA integration и trust review остаются необходимыми; полноценный privileged preflight не объявляется завершённым. В этой сессии обновлена только документация; код не менялся, тесты повторно не запускались. История сохранена append-only.
+
+## 4.3.1A/B завершены — READY для 4.3.2
+
+По предоставленному Independent Security Review: **READY для 4.3.2**, findings: 0 Critical, 0 High, 0 Medium, 1 Low. Этапы 4.3.1A (offline Protocol v2) и 4.3.1B (непривилегированный ABI/IDNA harness) завершены в согласованных границах. Предыдущие записи об ожидании review/интеграции сохраняются как исторические.
+
+Подтверждения разделены по источникам: independent review — 15 helper tests PASS; PHP tests unavailable из-за Docker socket (не PASS этого прогона). Development — 61 PHP tests / 932 assertions, 28 Python tests, PHPStan и PHP-CS-Fixer PASS. Реальная ARM64 integration — 25/25 PASS.
+
+Технический долг LOW: tests/idna/icu76_harness.py:155–160 использует capture_output=True; размер результата проверяется после накопления вывода, поэтому жёсткого потокового ограничения памяти нет. До использования harness как защищённого transport реализовать bounded streaming stdout/stderr с прекращением worker при превышении лимита. Finding сейчас зафиксирован, код не исправлялся.
+
+Следующий этап — 4.3.2. READY для продолжения разработки не разрешает privileged binding: amd64 verification и отдельный privileged ICU trust approval остаются обязательными. ARM64 PASS не переносится на amd64; trusted_binding=false сохраняется. В этой сессии изменены только PROGRESS и ROADMAP; тесты повторно не запускались, история PROGRESS сохранена append-only.
