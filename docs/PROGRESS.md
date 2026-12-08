@@ -202,3 +202,47 @@ Harness завершился с exit code 0: status=pass, abi_report_matched=tru
 Технический долг LOW: tests/idna/icu76_harness.py:155–160 использует capture_output=True; размер результата проверяется после накопления вывода, поэтому жёсткого потокового ограничения памяти нет. До использования harness как защищённого transport реализовать bounded streaming stdout/stderr с прекращением worker при превышении лимита. Finding сейчас зафиксирован, код не исправлялся.
 
 Следующий этап — 4.3.2. READY для продолжения разработки не разрешает privileged binding: amd64 verification и отдельный privileged ICU trust approval остаются обязательными. ARM64 PASS не переносится на amd64; trusted_binding=false сохраняется. В этой сессии изменены только PROGRESS и ROADMAP; тесты повторно не запускались, история PROGRESS сохранена append-only.
+
+## 4.3.2 — Filesystem & NSS: offline implementation
+
+Работа начата с чистого f55551e. Добавлен preflight_observers.py: descriptor-based traversal (dir_fd/O_NOFOLLOW/O_DIRECTORY/fstat), root-owned trusted parents, Linux POSIX access/default ACL v2 с effective mask, type/symlink/hardlink проверки. Canonical targets и bounded legacy scans используют paths 4.3.1; missing leaf clear только при доверенном доступном непосредственном parent. Проверяются root/runtime/logs/registry/Nginx/FPM/socket; existing target — conflict без reuse/import. Unicode legacy coverage без trusted ICU остаётся unknown. Budget: 5 секунд monotonic, depth 16, 4096 entries/строк, 1 MiB bytes, 256 descriptors.
+
+NSS: bounded trusted reads nsswitch/passwd/group; только local-files passwd/group и отсутствующий либо files-only initgroups, без NSS module loading/getent/libc lookups. Exact runtime user/group lookup, supplementary membership, обязательные web/www-data/adm/primary GID. Unsupported sources/actions, ambiguous IDs/names, malformed files и permission/ACL failures дают unknown. Удержанные descriptors и повторная сверка parent/name/inode/metadata/absence отзывают evidence при обнаруженной гонке. Нет атомарного snapshot или гарантии защиты от злонамеренного root; deadline кооперативный, kernel I/O может требовать внешнего timeout.
+
+Typed Observation/Evidence и PHP PreflightEvidence интегрированы в offline v2 codec: evidence list с фиксированными source/resource/result, bounded count, strict types/fields. Старый evidence=[] допустим; status=ok не даёт READY, readiness=blocked/snapshot=null сохранены. Configuration coverage и authoritative preflight остаются unknown. Рабочий helper, gateway/CLI privileged dispatch, ICU binding, sudoers и installers не изменены.
+
+Проверки Laradock PHP 8.4.28: make check PASS — 62 PHP tests / 941 assertions, PHPStan и PHP-CS-Fixer PASS. Python: 28 helper tests + 13 installer tests PASS (41). Добавлены реальные non-root fixtures symlink/dangling/hardlink/FIFO/socket, access/default ACL, unsafe/missing parents, permission injection, races между stat/open и после наблюдения, metadata/ACL/leaf replacement, NSS collisions/unsupported/malformed, limits/deadline и cross-language evidence round-trip. После последней корректировки budget NSS parser повторно прошли 28 helper tests. Реальный non-root Laradock smoke: ok/blocked, fs.source unknown/untrusted_metadata, nss.web unknown/required_identity_unverified; unavailable не подменены clear.
+
+Документация дополнена append-only. Не выполнялись SSH/sudo/commit/push, production и Docker не менялись. Следующий шаг — независимый security review 4.3.2 и отдельная Debian VM проверка; текущий результат не разрешает privileged dispatch/READY. amd64 ICU verification/trust approval и LOW bounded streaming harness остаются отдельными незакрытыми условиями.
+
+## Повторный Security Review 4.3.2 — исправлены два MEDIUM findings
+
+Legacy aliases: ASCII normalization согласована с PHP DomainName (controls до trim; trim только space; lowercase; одна trailing dot; DNS constraints). Case-sensitive .yaml/.conf удаляется до normalization. Неподтверждённые/неоднозначные suffix, Unicode/A-label и invalid candidates дают UNKNOWN, а не CLEAR; доказанное совпадение — CONFLICT. Добавлен общий PHP/Python negative corpus, проверены реальные DomainName/planner результаты и Python alias states.
+
+Filesystem/mount: добавлен preflight_mounts.py с bounded mountinfo parsing, fdinfo mnt_id, привязкой к longest mountpoint/device/parent и итоговой сверкой namespace/descriptors. Production profile допускает persistent paths только на root ext4; отдельные persistent transitions пока UNKNOWN. `/run` допускает отдельную tmpfs либо наследование root ext4, дополнительные runtime mounts не допускаются. Subtree/full bind ambiguity, stacked mounts, unknown FS, noacl, malformed metadata, missing mnt_id и races fail closed. ACL ENODATA проверяется лишь после mount trust. Leaf mount identity проверяется через O_PATH без I/O. Root namespace/procfs provenance остаётся внешней trust assumption, не выводится из root UID.
+
+Проверки Laradock: make check PHP_VERSION=8.4 PASS — 63 PHP tests / 971 assertions, PHPStan и PHP-CS-Fixer PASS. Python: 34 helper + 13 installer tests PASS (47). Контролируемые fixtures не ослабляют production policy: реальный OverlayFS smoke и mount_vm.py --expect-unknown вернули filesystem_unsupported/UNKNOWN/BLOCKED. Добавлены tests/helper/mount_vm.py и MOUNTS.md для отдельных read-only Debian VM tests; положительные ext4/tmpfs и реальные bind/transition VM сценарии в этой сессии не запускались.
+
+ARCHITECTURE, SECURITY, DECISIONS и PROGRESS дополнены append-only. Сохранены descriptor traversal, limits/race detection и offline BLOCKED. ICU binding, helper dispatch, installers, sudoers, Docker и production не изменялись. SSH/sudo/commit/push не выполнялись. Следующий шаг — повторный независимый security review и Debian VM integration; исправление findings не означает разрешение privileged execution.
+
+## 4.3.2 — Debian non-root regression: детерминированные fixtures
+
+Получены внешние результаты Debian 13.8 ARM64: mount smoke PASS/exit 0, root_filesystem=ext4, run_filesystem=tmpfs, run_descriptor_confirmed=true, readiness=blocked, privileged_binding=false. Helper suite от web UID 1000, Python 3.13.5: исторический результат 34 tests, 10 failures, 9 errors. Он не подтверждает прохождение regression suite; mount smoke проверяет отдельный сценарий.
+
+Причина воспроизведена в Laradock: прежние fixtures использовали mkdir/write_text с ambient umask. При 002 создавались каталоги 0775 и файлы 0664, что закономерно отклоняется trusted() как untrusted_metadata (group-write). Тот же observer suite дал ровно 10 failures и 9 errors. Обычный Laradock umask=022, UID/GID=1000/1000; при нём создавались 0755/0644 и дефект скрывался. Фактические umask/GID и stat fixtures исходного VM-прогона не предоставлены, поэтому значение 002 на VM не объявляется измеренным. UID 1000 сам по себе не причина: fixtures используют getuid() как ожидаемого владельца, GID не является условием этого metadata predicate; NSS UID/GID — синтетические данные.
+
+Изменены только тестовые fixtures и этот журнал: ObserverTests временно фиксирует umask=022 и восстанавливает его через cleanup, включая ошибку setUp. Descriptor cleanup предшествует закрытию anchor и удалению temporary directory. Leaf subtests и socket используют finally, исключая вторичные FileExistsError/Address already in use после ошибки наблюдения. PHP/Python evidence bridge явно задаёт 0755 собственным каталогам. Новые regression tests прогоняют весь observer suite при ambient 000/002/022/027/077, проверяют mode/owner, восстановление umask, cleanup при setup/observation failures и bridge при нескольких umask.
+
+Локальные проверки через существующий Laradock: make check PHP_VERSION=8.4 PASS — 63 PHP tests / 971 assertions, PHPStan и PHP-CS-Fixer PASS. Python: 38 helper + 13 installer tests PASS, всего 51; вложенные observer-прогоны в пяти umask не считаются отдельными top-level tests. Прежние 47 development tests означали 34 helper + 13 installer, а не 47 helper tests на VM.
+
+Production trust policy, privileged dispatch, ICU binding, installer, sudoers и Docker не менялись; offline BLOCKED сохранён. Исправленная suite ещё требует повторного запуска от web на Debian VM. SSH/sudo/commit/push не выполнялись.
+
+## 4.3.2 завершён — Filesystem & NSS
+
+По предоставленным результатам повторной integration на Debian 13.8 ARM64, от web UID 1000 с umask 002: mount integration PASS, exit 0; root ext4, /run tmpfs, descriptor confirmed. Python helper suite: **38 tests PASS**, 1.214s, exit 0. Сохранены offline readiness=blocked и privileged_binding=false. Первоначальные regression failures устранены детерминированными fixtures без ослабления production trust policy.
+
+Оба MEDIUM findings (legacy aliases и filesystem/mount trust) закрыты. Final targeted Security Review: **READY**, новых findings нет. Независимый Linux test suite был unavailable; это не PASS независимого прогона и не отменяет отдельно предоставленные результаты Debian VM и development checks.
+
+Этап **4.3.2 закрыт** в согласованных offline-границах. Предыдущие записи об ожидаемых review/VM tests и первоначальных failures сохранены как исторические; ожидание повторного VM-прогона снято. Следующий этап — **4.3.3 Configuration Trust**. Закрытие этапа не разрешает authoritative READY или privileged dispatch; amd64 ICU verification, privileged ICU trust approval и технический долг bounded streaming harness остаются отдельными условиями.
+
+В этой сессии обновлены только PROGRESS и ROADMAP; код не менялся, тесты повторно не запускались, commit/push не выполнялись.

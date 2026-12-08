@@ -49,7 +49,7 @@ final class PreflightCodec
     {
         return json_encode(['version' => 2,'status' => $response->status,'correlation_id' => $response->correlationId,
             'policy_version' => $response->policyVersion,'readiness' => $response->readiness,
-            'checks' => array_map(static fn (PreflightCheck $check): array => ['id' => $check->id,'state' => $check->state->value,'reason_code' => $check->reasonCode,'evidence' => []], $response->checks),
+            'checks' => array_map(static fn (PreflightCheck $check): array => ['id' => $check->id,'state' => $check->state->value,'reason_code' => $check->reasonCode,'evidence' => array_map(static fn (PreflightEvidence $item): array => ['source' => $item->source,'resource' => $item->resource,'result' => $item->result], $check->evidence)], $response->checks),
             'snapshot' => $response->snapshot], JSON_THROW_ON_ERROR);
     }
 
@@ -66,10 +66,18 @@ final class PreflightCodec
         foreach ($value->checks as $check) {
             self::fields($check, ['id','state','reason_code','evidence']);
             if (!is_string($check->id) || !is_string($check->state) || !is_string($check->reason_code)
-                || $check->evidence !== [] || ($state = CheckState::tryFrom($check->state)) === null) {
+                || !is_array($check->evidence) || count($check->evidence) > 4 || ($state = CheckState::tryFrom($check->state)) === null) {
                 throw new \InvalidArgumentException('Invalid preflight check');
             }
-            $checks[] = new PreflightCheck($check->id, $state, $check->reason_code);
+            $evidence = [];
+            foreach ($check->evidence as $item) {
+                self::fields($item, ['source','resource','result']);
+                if (!is_string($item->source) || !is_string($item->resource) || !is_string($item->result)) {
+                    throw new \InvalidArgumentException('Invalid evidence types');
+                }
+                $evidence[] = new PreflightEvidence($item->source, $item->resource, $item->result);
+            }
+            $checks[] = new PreflightCheck($check->id, $state, $check->reason_code, $evidence);
         }
         return new PreflightResponse($value->status, $value->correlation_id, $checks);
     }

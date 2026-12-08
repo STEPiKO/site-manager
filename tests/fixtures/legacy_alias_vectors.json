@@ -1,0 +1,160 @@
+{
+  "domains": [
+    {
+      "input": " example.com ",
+      "canonical": "example.com"
+    },
+    {
+      "input": " EXAMPLE.COM. ",
+      "canonical": "example.com"
+    },
+    {
+      "input": "example.com .",
+      "canonical": null
+    },
+    {
+      "input": "\texample.com",
+      "canonical": null
+    },
+    {
+      "input": "example.com\n",
+      "canonical": null
+    },
+    {
+      "input": "example.com..",
+      "canonical": null
+    },
+    {
+      "input": "ab--cd.com",
+      "canonical": null
+    },
+    {
+      "input": "example.com;deny",
+      "canonical": null
+    },
+    {
+      "input": "example.com/../private",
+      "canonical": null
+    },
+    {
+      "input": "127.0.0.1",
+      "canonical": null
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.com",
+      "canonical": null
+    },
+    {
+      "input": "example.com\u001b",
+      "canonical": null
+    },
+    {
+      "input": "other.test",
+      "canonical": "other.test"
+    }
+  ],
+  "files": [
+    {
+      "resource": "source",
+      "name": " example.com ",
+      "state": "conflict",
+      "php_conflict": true
+    },
+    {
+      "resource": "source",
+      "name": " EXAMPLE.COM. ",
+      "state": "conflict",
+      "php_conflict": true
+    },
+    {
+      "resource": "registry",
+      "name": " example.com .yaml",
+      "state": "conflict",
+      "php_conflict": true
+    },
+    {
+      "resource": "registry",
+      "name": "EXAMPLE.COM. .yaml",
+      "state": "conflict",
+      "php_conflict": true
+    },
+    {
+      "resource": "nginx",
+      "name": " example.com .conf",
+      "state": "conflict",
+      "php_conflict": true
+    },
+    {
+      "resource": "nginx",
+      "name": " EXAMPLE.COM. .conf",
+      "state": "conflict",
+      "php_conflict": true
+    },
+    {
+      "resource": "registry",
+      "name": "example.com.yaml ",
+      "state": "unknown",
+      "php_conflict": false
+    },
+    {
+      "resource": "registry",
+      "name": "example.com.YAML",
+      "state": "unknown",
+      "php_conflict": false
+    },
+    {
+      "resource": "nginx",
+      "name": "example.com.CONF",
+      "state": "unknown",
+      "php_conflict": false
+    },
+    {
+      "resource": "nginx",
+      "name": "example.com.conf.",
+      "state": "unknown",
+      "php_conflict": false
+    },
+    {
+      "resource": "source",
+      "name": "example.com..",
+      "state": "unknown",
+      "php_conflict": false
+    },
+    {
+      "resource": "source",
+      "name": "\texample.com",
+      "state": "unknown",
+      "php_conflict": false
+    },
+    {
+      "resource": "source",
+      "name": "\u043f\u0440\u0438\u043c\u0435\u0440.\u0440\u0444",
+      "state": "unknown",
+      "php_conflict": false
+    },
+    {
+      "resource": "source",
+      "name": "xn--a.ru",
+      "state": "unknown",
+      "php_conflict": false
+    },
+    {
+      "resource": "source",
+      "name": "other.test",
+      "state": "clear",
+      "php_conflict": false
+    },
+    {
+      "resource": "registry",
+      "name": "other.test.yaml",
+      "state": "clear",
+      "php_conflict": false
+    },
+    {
+      "resource": "nginx",
+      "name": "other.test.conf",
+      "state": "clear",
+      "php_conflict": false
+    }
+  ]
+}

@@ -124,8 +124,14 @@ def decode_response(raw):
         for name in ('id', 'reason_code'):
             if type(check[name]) is not str or not re.fullmatch('[a-z][a-z0-9_.-]{0,63}', check[name]):
                 raise ValueError('invalid check identifier')
-        if type(check['state']) is not str or check['state'] not in ('clear', 'conflict', 'unknown') or check['evidence'] != [] or type(check['evidence']) is not list or check['id'] in seen:
+        if type(check['state']) is not str or check['state'] not in ('clear', 'conflict', 'unknown') or type(check['evidence']) is not list or len(check['evidence']) > 4 or check['id'] in seen:
             raise ValueError('invalid check')
+        for evidence in check['evidence']:
+            fields(evidence, ('source', 'resource', 'result'))
+            if (type(evidence['source']) is not str or evidence['source'] not in ('filesystem', 'local_files')
+                    or type(evidence['resource']) is not str or not re.fullmatch('[a-z][a-z0-9_.-]{0,63}', evidence['resource'])
+                    or type(evidence['result']) is not str or evidence['result'] not in ('present', 'absent')):
+                raise ValueError('invalid evidence')
         seen.add(check['id'])
     return value
 

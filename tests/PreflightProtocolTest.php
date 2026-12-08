@@ -37,6 +37,35 @@ final class PreflightProtocolTest extends TestCase
         }
     }
 
+    public function testFilesystemEvidenceAndStrictSchema(): void
+    {
+        $request = PreflightCodec::encodeRequest(new PreflightRequest(new SiteParameters('example.com', 'static')));
+        $process = new Process(['python3',__DIR__.'/fixtures/preflight_observation.py']);
+        $process->setInput($request);
+        $process->setTimeout(5);
+        $process->mustRun();
+        $response = PreflightCodec::decodeResponse($process->getOutput());
+        $source = array_values(array_filter($response->checks, static fn ($check): bool => $check->id === 'fs.source'))[0];
+        self::assertSame('clear', $source->state->value);
+        self::assertSame('filesystem', $source->evidence[0]->source);
+        self::assertSame('absent', $source->evidence[0]->result);
+        self::assertSame('blocked', $response->readiness);
+        self::assertEquals($response, PreflightCodec::decodeResponse(PreflightCodec::encodeResponse($response)));
+        $raw = json_decode($process->getOutput(), true, 16, JSON_THROW_ON_ERROR);
+        foreach ([['source' => 'nss-module','resource' => 'source','result' => 'absent'],
+            ['source' => 'filesystem','resource' => '../private','result' => 'present'],
+            ['source' => 'filesystem','resource' => 'source','result' => true],
+            ['source' => 'filesystem','resource' => 'source','result' => 'absent','payload' => 'secret']] as $invalid) {
+            $raw['checks'][0]['evidence'] = [$invalid];
+            try {
+                PreflightCodec::decodeResponse(json_encode($raw, JSON_THROW_ON_ERROR));
+                self::fail('Invalid evidence accepted');
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
     public function testStrictSchemas(): void
     {
         $json = PreflightCodec::encodeRequest(new PreflightRequest(new SiteParameters('example.com', 'static')));
@@ -86,6 +115,26 @@ final class PreflightProtocolTest extends TestCase
             $plan = (new ProvisioningPlanner(new FakeProcesses($entry), new MemoryFiles()))->plan(new SiteParameters('пример.рф', 'static'));
             $matches = array_filter($plan->conflicts(), static fn ($check): bool => $check->resource === '/etc/nginx/sites-available/'.$entry);
             self::assertNotEmpty($matches);
+        }
+    }
+
+    public function testSharedLegacyAliasVectors(): void
+    {
+        $vectors = json_decode((string)file_get_contents(__DIR__.'/fixtures/legacy_alias_vectors.json'), true, 16, JSON_THROW_ON_ERROR);
+        foreach ($vectors['domains'] as $vector) {
+            try {
+                self::assertSame($vector['canonical'], (new DomainName($vector['input']))->ascii);
+            } catch (\InvalidArgumentException) {
+                self::assertNull($vector['canonical']);
+            }
+        }
+        foreach ($vectors['files'] as $vector) {
+            $plan = (new ProvisioningPlanner(new FakeProcesses($vector['name']), new MemoryFiles()))->plan(new SiteParameters('example.com', 'static'));
+            $directory = match ($vector['resource']) {
+                'source' => '/var/www/', 'registry' => '/etc/site-manager/sites/', default => '/etc/nginx/sites-available/',
+            };
+            $matches = array_filter($plan->conflicts(), static fn ($check): bool => $check->resource === $directory.$vector['name']);
+            self::assertSame($vector['php_conflict'], $matches !== [], $vector['name']);
         }
     }
 
