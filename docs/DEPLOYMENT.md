@@ -39,8 +39,63 @@ Git/Composer и проверки автозагрузчика, двух entrypoi
 
 Запуск установленного PHP от root запрещён политикой, стандартные entrypoints дополнительно проверяют euid. Это не sandbox против вредоносного кода или root, намеренно обходящего entrypoint. Привилегированных операций приложение не предоставляет. Не подключайте vendor/autoload.php установленной сборки в root-процесс.
 
-Старый layout /opt/site-manager без маркера v2 отклоняется, автоматической миграции нет. Неизвестные каталоги не удаляются. Конфигурации Nginx/PHP/БД/SSH/firewall не меняются. Журнал CLI остаётся в stderr. Реальное испытание установки и аварийных сценариев на отдельной Debian 13 VM ещё необходимо.
+Старый layout /opt/site-manager без маркера v2 отклоняется, автоматической миграции нет. Неизвестные каталоги не удаляются. Конфигурации Nginx/PHP/БД/SSH/firewall не меняются. Журнал CLI остаётся в stderr. Подтверждённый ниже E2E не проверяет основной production installer и его аварийные сценарии: тестовый PHP release установлен вручную.
 
 Финальные ограничения установщика: общий PATH задаётся до внешних команд, fd блокировки закрыт во всех web-процессах, BUILD/CHECK используют pipefail. Update передаёт управление install без отдельного захвата flock. Проверяются типы и права доверенных файлов, маркеров и обязательные файлы приложения. Запрет root находится непосредственно в bin/server и bin/site; локальные проверки запускаются от laradock.
 
 После успешной новой активации сохраняются current, previous и одна дополнительная проверенная версия (детерминированный выбор по SHA, не по дате). Любой неизвестный объект блокирует очистку; активная и предыдущая версии не удаляются. Uninstall проверяет весь набор объектов до начала удаления. Manifest использует потоковый SHA-256 и исключает только собственный корневой файл. Модель доверия сборки остаётся прежней.
+
+## Независимая установка helper 0.3.0
+
+Не входит в install/update PHP и не активируется ими. Отдельно проверьте исходники `helper/helper.py`, `helper/install-helper.sh`, `helper/sudoers.example`. Из доверенной root-сессии перенесите проверенные helper.py/install-helper.sh в `/root/site-manager-helper-review` (root:root, каталог 0700, файлы 0600/0700). Не запускайте root-скрипт из web рабочей копии. Получите SHA-256 из независимо проверенной копии, а не автоматически доверяйте хешу web.
+
+```sh
+# Только администратор, после review:
+bash /root/site-manager-helper-review/install-helper.sh VERIFIED_SHA256
+# Отдельная проверка sudoers-кандидата, не активация:
+/usr/sbin/visudo -cf /root/site-manager-helper-review/sudoers.example
+```
+
+Скрипт проверяет владельцев, права, типы, symlinks и SHA-256 до/после копирования; устанавливает helper.py 0644 в root-owned /usr/local/libexec/site-manager и operation.lock 0600. Python helper не исполняется установщиком. Sudoers пример ограничивает ровно `/usr/bin/python3 -I /usr/local/libexec/site-manager/helper.py`, без дополнительных аргументов, с PASSWD/NOSETENV. Установщик не копирует его в /etc/sudoers.d. Администратор самостоятельно рассматривает активацию и валидирует итоговую конфигурацию `visudo -c`; существующие права web сохраняются. NOPASSWD не требуется для установки и автоматически не включается. При отсутствии подходящей авторизации noninteractive gateway возвращает unavailable.
+
+Независимая установка helper и visudo подтверждены на Debian 13.8 ARM64 Lima VM. Не выдавайте sudo-разрешение на PHP CLI или произвольный Python.
+
+
+### Security hardening 0.3.0
+
+Предыдущий список configtest-операций отменён: доступен только healthcheck. Обновите независимо проверенные helper.py и install-helper.sh; основной PHP installer не менялся. Установщик дополнительно отвергает hardlinked regular files и создаёт проверенный audit-файл /var/log/site-manager/helper-audit.jsonl. Нельзя подменять audit на symlink.
+
+Воспроизводимый сценарий `tests/helper/debian-vm.sh` предназначен исключительно для одноразовой Debian 13 VM. Администратор заранее создаёт отдельного пользователя `sm-helper-test` без sudo-прав, root-owned review-копии в /root/site-manager-helper-review и маркер /root/site-manager-disposable-vm. После review запускается `SITE_MANAGER_DISPOSABLE_VM=YES bash tests/helper/debian-vm.sh` из доверенной копии сценария. Он проверяет install, права/nlink, visudo, healthcheck, запрещённые операции, contention flock, повторное обновление и отказ sudo после удаления временной policy. Только в этой VM создаётся временная NOPASSWD policy отдельного тестового пользователя, удаляемая trap; web и production sudoers не меняются. Соответствующие интеграционные проверки подтверждены пользователем на Debian VM; результаты приведены ниже.
+
+### Audit logrotate и PHP Gateway E2E
+
+Повторите независимый review/install helper с обновлённым install-helper.sh: policy встроена в доверенный скрипт, эталон — helper/logrotate.conf. Установщик требует существующего безопасного /etc/logrotate.d и не устанавливает пакеты. Неизвестная policy приводит к отказу без её перезаписи. Root проверяет на отдельной VM: `/usr/sbin/logrotate -d /etc/logrotate.d/site-manager-helper`; принудительную ротацию тестировать только на VM. daily/maxsize зависят от расписания logrotate. Новый audit создаётся root:root 0600, restart не нужен.
+
+Предыдущий VM-прогон Debian 13.8 ARM64 пользователем подтверждён: installation/reinstallation, visudo/PASSWD/NOPASSWD/cleanup, allowlist, flock, audit correlation, timeout 4755 ms и отказы на missing audit/unsafe permissions/hardlink lock; восстановление успешно.
+
+Минимальный E2E на той же **отдельной VM**, не production: root заранее устанавливает проверенные PHP release/helper и ограниченную PASSWD-policy для непривилегированного тестового пользователя (без иных NOPASSWD-прав). Затем в одном интерактивном терминале от этого пользователя, используя `tests/helper/gateway-vm.php` из проверенной копии:
+
+```sh
+export SITE_MANAGER_DISPOSABLE_VM=YES
+sudo -K
+/usr/bin/php8.4 tests/helper/gateway-vm.php unavailable
+sudo -v
+/usr/bin/php8.4 tests/helper/gateway-vm.php ok
+sudo -K
+/usr/bin/php8.4 tests/helper/gateway-vm.php unavailable
+```
+
+sudo -v требует успешного интерактивного ввода пароля; gateway всегда вызывает sudo -n. Сохраните тот же TTY (стандартный timestamp_type=tty); при другой sudo timestamp policy задокументируйте её, не ослабляйте автоматически. Проверяйте exit code каждого шага. При отсутствии helper первый отрицательный тест сам по себе недостаточен: обязательна успешная средняя проверка и корреляция audit. Скрипт запрещает root, использует установленный `/opt/site-manager/current/vendor/autoload.php` и настоящий ProcessPrivilegeGateway. Политику тестового пользователя удаляет администратор после теста. Этот E2E успешно пройден пользователем на Debian VM; он использовал вручную установленный root-owned тестовый release, не production installer.
+
+## v0.3.0 Privilege Management — implementation and integration verified, production deployment pending
+
+Результаты интеграции подтверждены пользователем на Debian 13.8 ARM64, Lima VM: PHP 8.4.28, Composer 2.11.3, logrotate 3.22.0.
+
+- Production bundle: 17 dependencies, server/site 0.3.0.
+- Независимая установка и повторная установка helper, установка logrotate policy: PASS. Policy идентична helper/logrotate.conf, root:root 0644, nlink=1.
+- Реальная принудительная ротация audit: PASS. SHA256 исходного журнала и архива .1 совпадает, сохранены все 5212 байт. Новый audit-файл: root:root 0600, nlink=1. Healthcheck и audit start/finish после ротации: PASS.
+- Реальный PHP Gateway E2E через Symfony Process → sudo -n → Python helper: PASS. До sudo -v — unavailable; после sudo -v в том же TTY — ok; после sudo -K — unavailable. Все три exit code = 0, audit correlation ID совпадает.
+- Cleanup: временная PASSWD-policy удалена, пароль тестового пользователя заблокирован, visudo -c PASS, sudo-доступ тестового пользователя отсутствует.
+- Предыдущие VM-проверки также подтверждены: visudo, PASSWD denial/NOPASSWD authorization/cleanup, allowlist rejection, flock busy, start/finish correlation; stalled stdin — timeout за 4755 ms; missing audit — unavailable; unsafe lock permissions и hardlink lock — invalid. После восстановления ownership/permissions healthcheck успешен.
+
+Границы проверки: конкурентная запись **во время реальной ротации отдельно не тестировалась**. E2E использовал вручную установленный root-owned тестовый release, а не production installer; этот прогон не подтверждает сквозную установку PHP production installer. Развёртывание v0.3.0 на production ещё предстоит.

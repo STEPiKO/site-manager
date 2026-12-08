@@ -17,12 +17,12 @@ final class CliFactory
 {
     public static function create(string $name, ?Inspector $inspector = null): Application
     {
-        $inspector ??= new Inspector(new LocalProcessRunner(), new LocalFileReader());
+        $inspector ??= new Inspector(new LocalProcessRunner(), new LocalFileReader(), new \SiteManager\Infrastructure\ProcessPrivilegeGateway());
         $logger = new \Monolog\Logger('site-manager');
         $handler = new \Monolog\Handler\StreamHandler('php://stderr');
         $handler->setFormatter(new \Monolog\Formatter\JsonFormatter());
         $logger->pushHandler($handler);
-        $app = new Application($name, '0.2.1');
+        $app = new Application($name, '0.3.0');
         $topics = $name === 'server' ? ['info' => 'info','status' => 'status','doctor' => 'doctor','services' => 'services','php' => 'php'] : ['list' => 'site-list','info' => 'site-info', 'discover' => 'discover', 'inspect' => 'inspect'];
         foreach ($topics as $commandName => $topic) {
             $command = new Command($commandName);

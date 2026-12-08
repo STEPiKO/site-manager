@@ -1,5 +1,9 @@
 # Прогресс
 
+## Исторические записи предыдущих этапов
+
+Ниже полностью сохранены записи из HEAD. Статусы, результаты тестов, ограничения и «следующие действия» относятся к моменту соответствующего этапа. Устаревшие утверждения о непройденных проверках являются историческими; актуальные подтверждения и статус релиза приведены в заключительном разделе v0.3.0. История не заменяется итогами последнего релиза.
+
 Реализован read-only CLI: server info/status/doctor/services/php list и site list/info. Добавлены InspectionResult и SiteConfiguration, строгий YAML repository, метрики памяти/Swap, load average, число CPU, дисковое пространство корневой ФС, состояния systemd и FPM. Monolog пишет структурированные события в stderr без доменов, содержимого конфигураций и ошибок внешних процессов. Системные конфигурации не изменяются.
 
 Проверки: make format check PHP_VERSION=8.4; PHP 8.4.28, PHPUnit: 9 тестов, 24 assertions; PHPStan level 8 и PSR-12 проходят. Подмены MemoryFiles/FakeProcesses не выполняют системные операции.
@@ -52,3 +56,24 @@ ServiceProbe разделяет runtime и startup (is-enabled, fallback UnitFil
 ResultRenderer получил индивидуальные заголовки, borderless и key-value layouts, вертикальный fallback для длинных значений, цвета состояний, сводки служб/doctor, группы диагностики, выделение default CLI, адаптивные Unicode/ASCII resource bars. Uptime форматируется без idle time, Composer — только версия, load average разделяется слешами. Пустые секции скрыты. JSON и exit codes не менялись, сбор данных не изменён (кроме номера версии 0.2.1).
 
 Проверки: make check PHP_VERSION=8.4 — 22 теста/124 assertions, PHPStan и PHP-CS-Fixer успешно; Python — 13 тестов; production bundle успешно, server/site 0.2.1. Детерминированные тесты ширины 60/80/120, Unicode/ASCII, ANSI/no-ansi, uptime, GiB, порогов 74/75/90%, длинных идентификаторов и пустых данных. Installer, Docker, зависимости, php-switch.py и production не изменялись. Ограничения: отсутствие регистрации не утверждается без доказательства; политика необязательного FPM отсутствует, поэтому WARN не скрывается. Следующее действие — ручная read-only оценка визуального вывода на Debian.
+
+## v0.3.0 Privilege Management — implementation and integration verified, production deployment pending
+
+Результаты интеграции подтверждены пользователем на Debian 13.8 ARM64, Lima VM: PHP 8.4.28, Composer 2.11.3, logrotate 3.22.0.
+
+- Production bundle: 17 dependencies, server/site 0.3.0.
+- Независимая установка и повторная установка helper, установка logrotate policy: PASS. Policy идентична helper/logrotate.conf, root:root 0644, nlink=1.
+- Реальная принудительная ротация audit: PASS. SHA256 исходного журнала и архива .1 совпадает, сохранены все 5212 байт. Новый audit-файл: root:root 0600, nlink=1. Healthcheck и audit start/finish после ротации: PASS.
+- Реальный PHP Gateway E2E через Symfony Process → sudo -n → Python helper: PASS. До sudo -v — unavailable; после sudo -v в том же TTY — ok; после sudo -K — unavailable. Все три exit code = 0, audit correlation ID совпадает.
+- Cleanup: временная PASSWD-policy удалена, пароль тестового пользователя заблокирован, visudo -c PASS, sudo-доступ тестового пользователя отсутствует.
+- Предыдущие VM-проверки также подтверждены: visudo, PASSWD denial/NOPASSWD authorization/cleanup, allowlist rejection, flock busy, start/finish correlation; stalled stdin — timeout за 4755 ms; missing audit — unavailable; unsafe lock permissions и hardlink lock — invalid. После восстановления ownership/permissions healthcheck успешен.
+
+Границы проверки: конкурентная запись **во время реальной ротации отдельно не тестировалась**. E2E использовал вручную установленный root-owned тестовый release, а не production installer; этот прогон не подтверждает сквозную установку PHP production installer. Развёртывание v0.3.0 на production ещё предстоит.
+
+## Состояние реализации
+
+Read-only CLI, presentation layer и JSON-контракт сохранены. PrivilegeGateway и независимый Python helper используют protocol v1; allowlist содержит только helper.healthcheck. Configtest/reload запрещены до отдельной trust policy. Audit start/finish связан внутренним correlation ID; deadline, ограничения ввода/вывода, проверка доверенных файлов и fail-closed сохранены. Logrotate установлен независимо от PHP releases. Manifest подтверждает целостность, не происхождение.
+
+Последние локальные проверки: make check PHP_VERSION=8.4 — PHPUnit 26/140, PHPStan и PHP-CS-Fixer успешно; Python helper 10, installer 13 успешно; production bundle и shell syntax checks успешно. При финализации релиза изменена только документация; тесты повторно не запускались.
+
+Следующее действие: подготовить контролируемое production deployment v0.3.0 по DEPLOYMENT.md. Конкурентную ротацию при необходимости проверить отдельно на VM. Site create и изменяющие системные операции не реализованы; web с полным sudo пока не ограничен helper как пользователь.

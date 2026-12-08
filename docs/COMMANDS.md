@@ -59,3 +59,9 @@ Doctor: PASS — доступная проверка, WARN — состояни�
 Команды имеют индивидуальные заголовки; успешный available не дублируется. Таблицы без рамок, key-value выровнены. При недостаточной ширине строки таблицы становятся вертикальными: идентификаторы не разбиваются renderer, физический перенос сверхдлинной строки остаётся поведением терминала. Известные службы имеют понятные имена, оригинальные units доступны с -v и в JSON. Doctor группирует проверки и выводит счётчики, не меняя их достоверность.
 
 UTF-8 locale включает Unicode-шкалы, остальные locale используют ASCII. Пороги: <75% green, >=75% yellow, >=90% red. --no-ansi отключает цвета независимо от Unicode. Uptime отображает только elapsed time; Composer — версию. Пустые секции скрываются. Registered path отделён от observed root; not-observed не переименовывается в Not registered без доказательства отсутствия регистрации. Disabled FPM остаётся WARN, поскольку действующая схема не содержит политики его необязательности.
+
+## 0.3.0: helper в server doctor
+
+Doctor дополнен helper.healthcheck, nginx.configtest, php.fpm.configtest 8.4/8.5. PASS только для ok; failed → FAIL, unavailable/timeout/malformed/busy/invalid → SKIP с причиной. Старые checks/startup/diagnostics сохраняются. Отдельных CLI-команд и привилегированного режима PHP нет. Dry-run доступен в протоколе helper и ничего не запускает; dry_run не считается подтверждением успешной проверки.
+
+Hardening 0.3.0: configtest отключены. Doctor вызывает только helper.healthcheck, привилегированную валидацию конфигураций показывает SKIP с причиной. Версия и JSON protocol остаются прежними.

@@ -1,0 +1,4 @@
+# Только пример для отдельного административного review. Не активируется установщиком.
+# PASSWD сохраняет требование аутентификации. Gateway использует sudo -n.
+Cmnd_Alias SITE_MANAGER_HELPER = /usr/bin/python3 -I /usr/local/libexec/site-manager/helper.py
+web ALL=(root) PASSWD: NOSETENV: SITE_MANAGER_HELPER

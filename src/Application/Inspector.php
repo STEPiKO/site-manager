@@ -6,7 +6,7 @@ namespace SiteManager\Application;
 
 final readonly class Inspector
 {
-    public function __construct(private ProcessRunner $processes, private FileReader $files)
+    public function __construct(private ProcessRunner $processes, private FileReader $files, private ?\SiteManager\Application\Privilege\PrivilegeGateway $privileges = null)
     {
     }
     public function inspect(string $topic, ?string $domain = null): InspectionResult
@@ -37,7 +37,7 @@ final readonly class Inspector
         }
         if ($topic === 'info') {
             $os = $this->files->read('/etc/os-release') ?? $this->files->read('/usr/lib/os-release');
-            return new InspectionResult($os === null ? 'unavailable' : 'available', ['os_release' => $os,'cli_version' => PHP_VERSION, 'hostname' => $this->processes->run(['hostname']), 'kernel' => $this->processes->run(['uname','-r']), 'architecture' => $this->processes->run(['uname','-m']), 'uptime' => $this->files->read('/proc/uptime'), 'composer' => $this->processes->run(['/usr/bin/php8.4','/usr/local/bin/composer','--version','--no-ansi']), 'site_manager_version' => '0.2.1']);
+            return new InspectionResult($os === null ? 'unavailable' : 'available', ['os_release' => $os,'cli_version' => PHP_VERSION, 'hostname' => $this->processes->run(['hostname']), 'kernel' => $this->processes->run(['uname','-r']), 'architecture' => $this->processes->run(['uname','-m']), 'uptime' => $this->files->read('/proc/uptime'), 'composer' => $this->processes->run(['/usr/bin/php8.4','/usr/local/bin/composer','--version','--no-ansi']), 'site_manager_version' => '0.3.0']);
         }
         if ($topic === 'status') {
             $memory = $this->files->read('/proc/meminfo');
@@ -117,7 +117,13 @@ final readonly class Inspector
             if (is_array($disk) && $disk['total_bytes'] > 0 && $disk['available_bytes'] / $disk['total_bytes'] < 0.1) {
                 $diagnostics[] = ['check' => 'available disk','status' => 'WARN','detail' => 'below 10%'];
             }
-            $diagnostics[] = ['check' => 'privileged configuration validation','status' => 'SKIP','detail' => 'not performed by read-only unprivileged CLI'];
+            $diagnostics[] = ['check' => 'privileged configuration validation','status' => 'SKIP','detail' => 'configtest disabled pending separate trust policy for configuration-dependent execution'];
+            foreach ([new Privilege\PrivilegeRequest('helper.healthcheck')] as $request) {
+                $response = $this->privileges?->request($request) ?? new Privilege\PrivilegeResponse('unavailable');
+                $diagnostics[] = ['check' => $request->operation.($request->phpVersion === null ? '' : ' '.$request->phpVersion),'status' => match($response->status) {
+                    'ok' => 'PASS','failed' => 'FAIL',default => 'SKIP'
+                },'detail' => $response->status];
+            }
         }
         return new InspectionResult(in_array('unavailable', $services, true) ? 'unavailable' : (in_array('failed', $services, true) ? 'degraded' : 'available'), ['checks' => $services, 'startup' => $startup, 'diagnostics' => $diagnostics]);
     }

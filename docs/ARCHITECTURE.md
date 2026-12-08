@@ -7,3 +7,5 @@ Console → Inspector → ProcessRunner/FileReader → локальные ада
 Presentation отделён в ResultRenderer: получает InspectionResult и использует SymfonyStyle/Table. Сбор системных данных остаётся в Inspector/Discovery; renderer не выполняет инфраструктурные операции. JSON сериализуется отдельно от человекочитаемого вывода.
 
 ServiceProbe собирает runtime/startup без изменения служб. Discovery использует readlink только для сопоставления деклараций enabled, не для выполнения или загрузки пользовательского кода. Старые JSON-поля сохранены, детализация добавляется отдельными полями.
+
+PrivilegeGateway принимает типизированный PrivilegeRequest и возвращает PrivilegeResponse. Production adapter использует Symfony Process с фиксированным argv sudo -n/python3 -I/helper.py и JSON stdin; FakePrivilegeGateway используется unit-тестами. Ответы ограничены размером и схемой, timeout/nonzero/malformed различаются. Inspector получает gateway через constructor DI и добавляет helper-проверки в diagnostics doctor без удаления старых JSON-полей. Helper распространяется независимо и не входит в production bundle PHP.
