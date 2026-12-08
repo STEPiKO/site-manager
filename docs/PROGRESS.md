@@ -77,3 +77,20 @@ Read-only CLI, presentation layer и JSON-контракт сохранены. P
 Последние локальные проверки: make check PHP_VERSION=8.4 — PHPUnit 26/140, PHPStan и PHP-CS-Fixer успешно; Python helper 10, installer 13 успешно; production bundle и shell syntax checks успешно. При финализации релиза изменена только документация; тесты повторно не запускались.
 
 Следующее действие: подготовить контролируемое production deployment v0.3.0 по DEPLOYMENT.md. Конкурентную ротацию при необходимости проверить отдельно на VM. Site create и изменяющие системные операции не реализованы; web с полным sudo пока не ограничен helper как пользователь.
+
+## v0.3.0 Privilege Management — completed, deployed and verified on production
+
+Подтверждено пользователем на production Debian 13, amd64. Release commit: `db3e6d4235ee129c2f501560b4fbed3570fba25c`.
+
+- server/site 0.3.0 успешно установлены основным installer; previous release v0.2.1 сохранён.
+- SHA256 всех четырёх helper-файлов совпали с протестированными. Независимая установка helper и logrotate policy: PASS.
+- Права: helper.py root:root 0644, operation.lock root:root 0600, audit root:root 0600.
+- Logrotate policy идентична исходнику; debug validation: PASS.
+- Production Gateway E2E: unavailable → sudo -v → ok → sudo -K → unavailable.
+- Audit correlation: PASS; duration 1 ms.
+- Doctor после авторизации: 21 PASS, 1 WARN, 2 SKIP, 0 FAIL.
+- Sudoers не изменялся, NOPASSWD не добавлялся. Системные службы без выявленных регрессий.
+
+Предыдущий статус production deployment pending является историческим и заменён настоящим подтверждением. VM E2E использовал вручную установленный root-owned release; отдельно подтверждена production-установка основным installer. Конкурентная запись во время реальной ротации по-прежнему отдельно не тестировалась; production debug validation не подменяет такой тест.
+
+Следующий milestone — **v0.4.0 Site Provisioning**. При фиксации результатов изменена только документация; новые тесты и production-операции не выполнялись.

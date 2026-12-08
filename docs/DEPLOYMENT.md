@@ -87,7 +87,7 @@ sudo -K
 
 sudo -v требует успешного интерактивного ввода пароля; gateway всегда вызывает sudo -n. Сохраните тот же TTY (стандартный timestamp_type=tty); при другой sudo timestamp policy задокументируйте её, не ослабляйте автоматически. Проверяйте exit code каждого шага. При отсутствии helper первый отрицательный тест сам по себе недостаточен: обязательна успешная средняя проверка и корреляция audit. Скрипт запрещает root, использует установленный `/opt/site-manager/current/vendor/autoload.php` и настоящий ProcessPrivilegeGateway. Политику тестового пользователя удаляет администратор после теста. Этот E2E успешно пройден пользователем на Debian VM; он использовал вручную установленный root-owned тестовый release, не production installer.
 
-## v0.3.0 Privilege Management — implementation and integration verified, production deployment pending
+## Историческая VM-проверка v0.3.0 — до production deployment
 
 Результаты интеграции подтверждены пользователем на Debian 13.8 ARM64, Lima VM: PHP 8.4.28, Composer 2.11.3, logrotate 3.22.0.
 
@@ -98,4 +98,21 @@ sudo -v требует успешного интерактивного ввод�
 - Cleanup: временная PASSWD-policy удалена, пароль тестового пользователя заблокирован, visudo -c PASS, sudo-доступ тестового пользователя отсутствует.
 - Предыдущие VM-проверки также подтверждены: visudo, PASSWD denial/NOPASSWD authorization/cleanup, allowlist rejection, flock busy, start/finish correlation; stalled stdin — timeout за 4755 ms; missing audit — unavailable; unsafe lock permissions и hardlink lock — invalid. После восстановления ownership/permissions healthcheck успешен.
 
-Границы проверки: конкурентная запись **во время реальной ротации отдельно не тестировалась**. E2E использовал вручную установленный root-owned тестовый release, а не production installer; этот прогон не подтверждает сквозную установку PHP production installer. Развёртывание v0.3.0 на production ещё предстоит.
+Границы проверки: конкурентная запись **во время реальной ротации отдельно не тестировалась**. E2E использовал вручную установленный root-owned тестовый release, а не production installer; этот прогон не подтверждает сквозную установку PHP production installer. На момент этого VM-прогона production deployment ещё предстоял; последующее подтверждение приведено ниже.
+
+## v0.3.0 Privilege Management — completed, deployed and verified on production
+
+Подтверждено пользователем на production Debian 13, amd64. Release commit: `db3e6d4235ee129c2f501560b4fbed3570fba25c`.
+
+- server/site 0.3.0 успешно установлены основным installer; previous release v0.2.1 сохранён.
+- SHA256 всех четырёх helper-файлов совпали с протестированными. Независимая установка helper и logrotate policy: PASS.
+- Права: helper.py root:root 0644, operation.lock root:root 0600, audit root:root 0600.
+- Logrotate policy идентична исходнику; debug validation: PASS.
+- Production Gateway E2E: unavailable → sudo -v → ok → sudo -K → unavailable.
+- Audit correlation: PASS; duration 1 ms.
+- Doctor после авторизации: 21 PASS, 1 WARN, 2 SKIP, 0 FAIL.
+- Sudoers не изменялся, NOPASSWD не добавлялся. Системные службы без выявленных регрессий.
+
+Предыдущий статус production deployment pending является историческим и заменён настоящим подтверждением. VM E2E использовал вручную установленный root-owned release; отдельно подтверждена production-установка основным installer. Конкурентная запись во время реальной ротации по-прежнему отдельно не тестировалась; production debug validation не подменяет такой тест.
+
+Следующий milestone — **v0.4.0 Site Provisioning**. При фиксации результатов изменена только документация; новые тесты и production-операции не выполнялись.
