@@ -128,7 +128,7 @@
     },
     {
       "resource": "source",
-      "name": "\u043f\u0440\u0438\u043c\u0435\u0440.\u0440\u0444",
+      "name": "пример.рф",
       "state": "unknown",
       "php_conflict": false
     },
@@ -154,6 +154,60 @@
       "resource": "nginx",
       "name": "other.test.conf",
       "state": "clear",
+      "php_conflict": false
+    },
+    {
+      "resource": "source",
+      "name": "web",
+      "state": "clear",
+      "php_conflict": false
+    },
+    {
+      "resource": "source",
+      "name": "html",
+      "state": "clear",
+      "php_conflict": false
+    },
+    {
+      "resource": "nginx",
+      "name": "default",
+      "state": "clear",
+      "php_conflict": false
+    },
+    {
+      "resource": "nginx",
+      "name": "default.conf",
+      "state": "clear",
+      "php_conflict": false
+    },
+    {
+      "resource": "source",
+      "name": " WEB. ",
+      "state": "clear",
+      "php_conflict": false
+    },
+    {
+      "resource": "source",
+      "name": "xn--a",
+      "state": "unknown",
+      "php_conflict": false
+    },
+    {
+      "resource": "source",
+      "name": "web..",
+      "state": "unknown",
+      "php_conflict": false
+    },
+    {
+      "resource": "nginx",
+      "name": "default.CONF",
+      "state": "unknown",
+      "php_conflict": false
+    },
+    {
+      "resource": "source",
+      "name": "K",
+      "state": "unknown",
       "php_conflict": false
     }
   ]

@@ -29,6 +29,14 @@ final class PreflightProtocolTest extends TestCase
             self::assertSame($infra->nginx, $result['paths']['nginx']);
             self::assertSame($infra->enabled, $result['paths']['nginx_enabled']);
             self::assertSame($infra->socket, $result['paths']['fpm_socket']);
+            if ($driver !== 'static') {
+                $plan = (new ProvisioningPlanner(new FakeProcesses(), new MemoryFiles()))->plan($site);
+                $operation = array_values(array_filter($plan->operations, static fn ($operation): bool => $operation->type === OperationType::Fpm))[0];
+                foreach (['pm','max_children','idle_timeout','max_requests','memory_limit'] as $setting) {
+                    self::assertSame($result['managed_pool'][$setting], $operation->settings[$setting]);
+                }
+                self::assertSame($result['managed_pool']['process_max'], $operation->settings['required_process_max']);
+            }
             $response = PreflightCodec::decodeResponse(json_encode($result['response'], JSON_THROW_ON_ERROR));
             self::assertSame('ok', $response->status);
             self::assertSame('blocked', $response->readiness);
@@ -51,6 +59,12 @@ final class PreflightProtocolTest extends TestCase
         self::assertSame('absent', $source->evidence[0]->result);
         self::assertSame('blocked', $response->readiness);
         self::assertEquals($response, PreflightCodec::decodeResponse(PreflightCodec::encodeResponse($response)));
+        foreach (['nginx.declared_graph' => 'nginx_configuration', 'fpm.8.4.declared_graph' => 'fpm_configuration', 'fpm.8.5.declared_graph' => 'fpm_configuration'] as $id => $expectedSource) {
+            $check = array_values(array_filter($response->checks, static fn ($check): bool => $check->id === $id))[0];
+            self::assertSame('clear', $check->state->value);
+            self::assertSame($expectedSource, $check->evidence[0]->source);
+            self::assertSame('present', $check->evidence[0]->result);
+        }
         $raw = json_decode($process->getOutput(), true, 16, JSON_THROW_ON_ERROR);
         foreach ([['source' => 'nss-module','resource' => 'source','result' => 'absent'],
             ['source' => 'filesystem','resource' => '../private','result' => 'present'],

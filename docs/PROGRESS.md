@@ -246,3 +246,53 @@ Production trust policy, privileged dispatch, ICU binding, installer, sudoers и
 Этап **4.3.2 закрыт** в согласованных offline-границах. Предыдущие записи об ожидаемых review/VM tests и первоначальных failures сохранены как исторические; ожидание повторного VM-прогона снято. Следующий этап — **4.3.3 Configuration Trust**. Закрытие этапа не разрешает authoritative READY или privileged dispatch; amd64 ICU verification, privileged ICU trust approval и технический долг bounded streaming harness остаются отдельными условиями.
 
 В этой сессии обновлены только PROGRESS и ROADMAP; код не менялся, тесты повторно не запускались, commit/push не выполнялись.
+
+## 4.3.3 — Configuration Trust: offline implementation
+
+База — HEAD 4fd6cb7 после закрытия 4.3.2. Реализован helper/preflight_configuration.py: bounded IncludeGraph, Nginx lexer/parser и PHP-FPM observers 8.4/8.5. Используются DescriptorTree, mount policy, ACL, общий Budget и typed Observation/Evidence. Trusted reads, cycle/duplicate/missing include, ограниченные glob, sites-enabled symlink exception с независимой проверкой target; canonical/legacy ASCII/simple wildcard conflicts и UNKNOWN для regex/IDN/unsupported/dynamic configurations. Loaded state не выводится из деклараций.
+
+FPM учитывает sections и ordered explicit overrides, duplicate pools/sockets/runtime identity и коллизии sockets между masters. Global overrides внутри glob не подтверждаются из-за зависимости от порядка; самостоятельные pool files поддержаны. Effective declared process.max=4 проверяется отдельно на master; сумма max_children не считается самостоятельным конфликтом и RAM остаётся UNKNOWN. ManagedPoolPolicy и PHP planner согласованы: ondemand/4/30s/500/256M, required_process_max=4. Existing pools не изменяются.
+
+В ходе race tests обнаружена недостаточность одной metadata-проверки directory для glob coverage: DescriptorTree теперь повторяет listing через удержанный fd с тем же bounded Budget. Отдельный deterministic test скрывает изменения directory timestamps/size и проверяет отзыв evidence при новом include. Любой обнаруженный snapshot/graph race превращает наблюдения в UNKNOWN. Offline v2 добавляет только nginx_configuration/fpm_configuration evidence sources с прежними строгими полями; raw config, paths, credentials и secrets не выводятся. v1 не менялся, readiness=blocked/snapshot=null сохранены.
+
+Проверки в Laradock PHP 8.4.28: **make check PHP_VERSION=8.4 PASS — 63 PHP tests / 992 assertions**, PHPStan и PHP-CS-Fixer PASS. Python: **52 helper + 13 installer tests PASS (65)**. Новые 14 configuration tests покрывают production-like Debian/Sury layouts с sandbox.test, quotes/comments, include cycles/duplicates/globs/depth/files, symlink escapes/target trust, malformed/unsupported directives, wildcard/regex/ambiguous names, duplicate pools/sockets и cross-master collisions, overrides, resource policy, permission errors, deadline/bytes/entries/fds, graph races, отсутствие записей и утечки содержимого. PHP/Python evidence round-trip и managed pool settings parity подтверждены.
+
+Подготовлены read-only tests/helper/configuration_vm.py и CONFIGURATION.md: non-root, реальная mount policy, точные check/state/reason assertions, без установки fixtures/запуска Nginx/PHP-FPM. Реальный Laradock negative smoke PASS: filesystem_unsupported/UNKNOWN/BLOCKED, privileged_binding=false. Положительные Debian 4.3.3 integration tests в этой сессии не запускались; прежний ARM64 PASS 4.3.2 не переносится на новый parser.
+
+ARCHITECTURE, SECURITY, DECISIONS, ROADMAP и PROGRESS дополнены append-only. Поддержанная grammar намеренно ограничена; binary/compiled module/CLI override trust, php.ini, loaded state, RAM и неподтверждённые IDN не закрыты. Следующий шаг — независимый security review 4.3.3 и отдельная Debian VM integration. Privileged dispatch, ICU binding, executor, configtest/reload, installer, sudoers, Docker и production не изменялись. SSH/sudo/commit/push не выполнялись.
+
+
+## Managed MVP — согласовано сокращение scope до конечного gate 4.3
+
+Зафиксировано решение пользователя: функциональный MVP для одного явно подготовленного single-admin managed Debian 13 сервера. Глобальный roadmap v0.1.0–v1.0.0 не меняется. Расширение универсальных parsers, PHP inventory и общего системного аудита остановлено; существующие observers сохраняются и переиспользуются. Приоритет — Infrastructure Executor, MariaDB, Git deployment, SSL и первый Laravel-сайт.
+
+В PRODUCT, ARCHITECTURE, SECURITY, DECISIONS и ROADMAP разделены mandatory safety preconditions, administrative prerequisites и diagnostic warnings. UNKNOWN обязательной safety precondition блокирует исполнение. Administrative prerequisites проектируются как root-owned strict profile с server/operation scope, явной областью доверия, baseline и drift detection. Они не переписывают UNKNOWN в CLEAR; blanket exceptions/--force запрещены. IDN, изоляция, trusted paths/ACL, independent validation, lock, audit и rollback сохранены.
+
+В ROADMAP зафиксированы пять конечных acceptance criteria с минимальной реализацией и проверкой: ограниченное закрытие 4.3.3; root-owned profile/минимальный preflight; amd64 IDN verification/trust approval; configtest/reload trust policy; reviewed admission contract к Infrastructure Executor. Это согласованный план, не объявление критериев выполненными. Следующий шаг — подготовить и проверить ограниченный baseline/profile для первого критерия, без новых универсальных observers. Отложенные задачи перечислены в backlog; обязательные safety blockers туда не перенесены.
+
+Полученный ранее от пользователя Debian 13.8 ARM64 baseline 4.3.3: 52 helper tests PASS при umask 002, exit 0; configuration probe exit 0, readiness=blocked, privileged_binding=false. PHP 8.4 graph/identity clear, process.max unknown (не задан); Nginx directive unsupported; socket parent untrusted metadata; legacy aliases unknown; PHP 8.5 parent missing, cross-master coverage unknown; NSS checks clear. Это подтверждает работу baseline/диагностики, не полную готовность managed profile. Ранее описанное ожидание положительных VM tests уточнено этими фактическими результатами, история не удалена.
+
+В этой сессии изменены только шесть документов append-only. Application code, installer, sudoers и production не менялись, новые observers не создавались; тесты не запускались. SSH/sudo/commit/push не выполнялись.
+
+## 4.3.3 — ограниченные managed MVP исправления завершены в коде
+
+Реализован только согласованный минимальный scope: Nginx worker_cpu_affinity auto (main, без masks/variables); доказанная неэквивалентность простых single-label ASCII names и общего PHP/Python negative corpus; canonical managed socket paths /run/site-manager/php<version>-fpm-<identity>.sock в PHP/Python. Старые /run/php sockets не мигрируются. Новый parent — предварительная административная root:root 0755 prerequisite; обязательные trusted path/mount/ACL checks не ослаблены.
+
+В существующем configuration observer добавлена узкая administrative scope загрузка /etc/site-manager/managed-profile.json через DescriptorTree: exact schema, version/policy/scope, machine-id binding, bounded JSON/duplicate rejection, доверенный файл/parents и повторная проверка snapshot. Profile задаёт только 8.4/8.5 masters для offline smoke. Excluded version требует доверенного отсутствия /etc/php/<version>; противоречие даёт drift. Excluded master остаётся UNKNOWN/administratively_out_of_scope, а socket coverage явно ограничено managed scope. Это не package inventory и не полный executor admission profile; v1/privileged dispatch не менялись.
+
+Добавлена конкретная инструкция положительного smoke существующей PHP 8.4 Debian VM в tests/helper/CONFIGURATION.md с profile schema и административными prerequisites. Для отсутствующего process.max ожидается UNKNOWN, а не исправленная конфигурация ради PASS. Unit fixture воспроизводит подготовленную VM: worker_cpu_affinity auto, web/html/default, root-owned managed socket directory, единственный 8.4 и отсутствующий global cap. Декларативные graph/path/alias checks clear, cap unknown, readiness blocked.
+
+Regression через Laradock: make check PHP_VERSION=8.4 PASS — 63 PHP tests / 1001 assertions; PHPStan/PHP-CS-Fixer PASS. Python: 56 helper + 13 installer tests PASS (69). После дополнения positive fixture assertions повторно прошли все 18 configuration tests. Покрыты affinity rejection, ASCII/Unicode/Punycode/suffix ambiguity, profile malformed/duplicate/unknown fields/host mismatch/unsafe mode/symlink/hardlink, excluded path drift и отсутствие/небезопасность managed socket parent. git diff --check PASS.
+
+Реальный обновлённый Debian smoke и targeted review ещё требуются для integration closure 4.3.3; результаты не симулируются. Критерии 2–5 общего gate 4.3 остаются отдельными незавершёнными задачами. Документация дополнена append-only. Universal observers/parsers/inventory и audit mechanisms не расширялись; installer, sudoers, ICU binding и production не менялись. Offline BLOCKED сохранён. SSH/sudo/commit/push не выполнялись.
+
+
+## 4.3.3 Configuration Trust — завершён; текущий этап 4.3.4
+
+Финальная интеграция подтверждена пользователем на Debian 13.8 ARM64: managed profile root:root 0644, nlink=1, safe ACL; /run/site-manager root:root 0755, safe ACL. Configuration smoke: все 7 assertions PASS, exit 0; correlation ID f468d208851a4afba87b5c03e3281d6e. Helper regression: 56/56 tests PASS, 1.378s, exit 0. Legacy aliases, Nginx/FPM declared graphs, managed profile и scoped socket coverage — CLEAR. Offline readiness остаётся BLOCKED, privileged_binding=false, snapshot=null; declared graphs не подтверждают loaded state.
+
+Targeted Security Review: READY, blocking findings=0. PHP/Linux tests независимо reviewer не воспроизведены; приведённые VM результаты получены от пользователя. Этот итог заменяет прежний pending-статус ограниченного закрытия 4.3.3, сохраняя историю.
+
+Текущий этап — 4.3.4: полный root-owned profile и минимальный admission preflight по согласованному критерию 2 gate 4.3. Следующее действие — реализация этого критерия в согласованном scope. Остальные acceptance criteria gate 4.3 не объявлены выполненными: amd64 IDN verification/trust approval, configtest/reload trust policy и reviewed admission contract к Infrastructure Executor остаются открытыми. Закрытие 4.3.3 не разрешает privileged execution или production deployment.
+
+При фиксации итогов изменены только PROGRESS и ROADMAP append-only. Код не изменялся, повторные тесты, SSH, sudo, commit/push не выполнялись.

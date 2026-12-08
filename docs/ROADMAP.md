@@ -29,3 +29,43 @@ Development: 61 PHP tests / 932 assertions, 28 Python tests, PHPStan и PHP-CS-F
 Debian 13.8 ARM64, web UID 1000, umask 002: mount integration PASS/exit 0 (root ext4, /run tmpfs, descriptor confirmed); 38 helper tests PASS за 1.214s, exit 0. Regression failures устранены детерминированными fixtures без ослабления production policy. Последние development checks: 63 PHP tests / 971 assertions, PHPStan/PHP-CS-Fixer PASS, 38 helper + 13 installer Python tests PASS.
 
 Следующий этап — **4.3.3 Configuration Trust**. Offline readiness=blocked и privileged_binding=false сохраняются; authoritative READY и подключение privileged dispatch не разрешены. amd64 ICU verification, отдельный privileged ICU trust approval и LOW bounded streaming harness остаются обязательными незакрытыми условиями. Предыдущие формулировки ожидания review/VM integration выше являются историческими; подробная история сохранена в PROGRESS.md.
+
+## 4.3.3 — Configuration Trust: реализация подготовлена
+
+Добавлены offline Nginx/FPM observers, trusted bounded include graph, declared-name/pool/socket conflicts, effective declared process.max и managed pool resource policy. Границы supported grammar и Debian VM matrix — tests/helper/CONFIGURATION.md. Следующий шаг — независимый security review 4.3.3 и отдельная Debian VM integration. Этап не объявляется integration verified до этих проверок; authoritative READY, privileged dispatch, ICU binding, configtest/reload и executor не разрешены.
+
+
+## Согласованное завершение 4.3 для managed MVP
+
+Глобальный roadmap v0.1.0–v1.0.0 сохраняется без изменения этапов/версий. Ниже — конечный gate внутри текущего этапа, заменяющий открытое расширение parsers/inventory/audit. Предыдущие записи сохраняются как история. Все пять критериев пока требуют выполнения/подтверждения; согласование плана не означает PASS.
+
+| Acceptance criterion | Минимальная реализация | Способ проверки |
+|---|---|---|
+| 1. Закрыть 4.3.3 в ограниченном managed profile | Зафиксировать один фактический Debian layout и поддержанные формы; переиспользовать observers. Точечно устранить ложную неоднозначность доказанно не-доменных ASCII names; диагностировать конкретные unsupported directives. Проверить реальные права /run/php, не добавляя исключения по имени. Baseline graph вне parser subset допускается только по явной проверенной prerequisite, без маскировки conflicts | Targeted review; non-root Debian VM fixtures/baseline с точными expected states; UNKNOWN вне профиля и unsafe paths остаются BLOCKED. Baseline PASS не равен полной готовности |
+| 2. Root-owned profile и минимальный preflight | Strict декларативная schema с server/operation scope, применимыми версиями и dependency baseline; trusted ownership/ACL/type checks; fingerprints и include membership drift. Разделить три категории и admission result, сохранив observer evidence. Проверять только необходимые targets существующими adapters; без универсального inventory | Unit tests: отсутствующий/неверный/writable/symlink/hardlink profile, drift, новые includes, conflicts и UNKNOWN mandatory — отказ; warnings не отменяют блокировки. VM положительный сценарий подготовленного профиля. Утверждённая prerequisite явно отличима от observed CLEAR |
+| 3. IDN amd64 verification/trust approval | Существующий ICU 76.1 harness и общий corpus на Debian amd64; документированное принятие loader/ICU/dependencies/data и условий безопасной загрузки. Независимая Python canonical validation, без замены intl стандартным idna codec | Native ABI/header/runtime report, PHP parity и все IDNA vectors PASS на amd64; targeted trust review. ARM64 результаты сохраняются отдельно. Неподдержанная ICU/невалидный IDN — отказ; никакого privileged binding до approval |
+| 4. Configtest/reload trust policy | Утвердить точные binaries/units и их config/module/ini/extension/service dependencies в profile; фиксированные аргументы, controlled environment, bounded process handling, lock/audit, drift check; staged validation до reload. Это gate policy, не разрешение произвольных configtest | Review allowlist и dependency chain; fake adapters проверяют отказ при drift, timeout, invalid config, audit failure и запрет reload после failed validation. На disposable Debian VM — отдельно утверждённая проверка fixed commands и отсутствия исполнения site code от root; production не используется |
+| 5. Допуск к Infrastructure Executor | Свести критерии 1–4 в конечный admission contract: независимая проверка запроса, обязательные targets без conflicts/UNKNOWN, применимые prerequisites, повторный preflight под общим lock, фиксированные operations/templates, backup/operation journal/rollback только собственных изменений | Gate review и fake contract tests: stale plan, конкурентная операция, resource collision, ошибка validation/audit и recovery requirements. Выход — разрешение начать разработку executor, не разрешение production execution; его реальные failure/recovery tests обязательны отдельным следующим этапом |
+
+После gate: Infrastructure Executor (identity/directories/ACL/Nginx/FPM/registry) → MariaDB (изолированные database/user/GRANT и secrets) → Git deployment от непривилегированных пользователей по composer.lock в одном working copy → отдельный SSL → Debian VM end-to-end/failure recovery → первый production Laravel-сайт. Не добавляются новые версии или milestones к глобальному roadmap.
+
+### Backlog после MVP
+
+- Универсальная грамматика Nginx/FPM, произвольные modules/layouts, автоматическое доказательство всех свойств системы.
+- Обобщённый PHP inventory, произвольные NSS/filesystems/mounts, автоматический аудит внешних masters и service overrides за пределами профиля.
+- Автоматический tuning/прогноз RAM, расширенный security audit и установка пакетов.
+- DNS automation, расширенный импорт, Redis provisioning, queue/scheduler automation — после первого сайта, если они не являются обязательной зависимостью выбранного приложения.
+- LOW bounded streaming ICU harness — сохраняется как технический долг; до использования harness как защищённого transport исправление обязательно, перенос не разрешает небезопасный transport.
+
+Не откладываются IDN, изоляция, trusted paths, обязательные conflict checks, lock/audit/deadline, secret handling и backup/rollback. Ни prerequisite, ни warning не являются blanket exception.
+
+## 4.3.3 — минимальные исправления managed profile реализованы
+
+Реализованы worker_cpu_affinity auto, безопасная single-label ASCII alias classification, новые root-owned managed socket paths и узкий административный PHP scope для configuration smoke. Подготовлен конкретный положительный smoke существующей Debian VM с PHP 8.4 (tests/helper/CONFIGURATION.md). Критерий 1 реализован в коде; окончательный integration/review допуск требует повторного VM smoke и targeted review. Не объявляется выполненным весь gate 4.3: полный profile/minimal admission preflight (критерий 2), amd64 IDN trust approval, configtest/reload policy и допуск executor остаются отдельными незавершёнными критериями. Глобальный roadmap и backlog неизменны.
+
+
+## Итог 4.3.3 и переход к 4.3.4
+
+4.3.3 Configuration Trust завершён в согласованном ограниченном scope: пользователь подтвердил Debian 13.8 ARM64 smoke (7/7 assertions, exit 0) и helper regression (56/56, exit 0); targeted Security Review — READY, blocking findings=0. Подробные результаты и ограничения независимого воспроизведения зафиксированы в PROGRESS. Offline BLOCKED, privileged_binding=false и snapshot=null сохранены.
+
+Текущий этап — 4.3.4: root-owned profile и минимальный admission preflight (критерий 2 согласованного gate 4.3). Критерий 1 закрыт; критерии 2–5 остаются незавершёнными. Весь gate 4.3, допуск Infrastructure Executor и production execution не объявляются завершёнными или разрешёнными. Согласованные acceptance criteria и backlog сохраняются без расширения.

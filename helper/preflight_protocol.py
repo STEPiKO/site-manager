@@ -84,7 +84,7 @@ class Parameters:
 
     def infrastructure(self):
         domain, identity = self.domain_ascii, self.identity
-        socket = None if self.php_version is None else f'/run/php/php{self.php_version}-fpm-{identity}.sock'
+        socket = None if self.php_version is None else f'/run/site-manager/php{self.php_version}-fpm-{identity}.sock'
         if socket is not None and len(socket.encode()) >= 108:
             raise ValueError('socket length')
         return {'source': f'/var/www/{domain}', 'document_root': f'/var/www/{domain}/{self.document_root}',
@@ -128,7 +128,7 @@ def decode_response(raw):
             raise ValueError('invalid check')
         for evidence in check['evidence']:
             fields(evidence, ('source', 'resource', 'result'))
-            if (type(evidence['source']) is not str or evidence['source'] not in ('filesystem', 'local_files')
+            if (type(evidence['source']) is not str or evidence['source'] not in ('filesystem', 'local_files', 'nginx_configuration', 'fpm_configuration')
                     or type(evidence['resource']) is not str or not re.fullmatch('[a-z][a-z0-9_.-]{0,63}', evidence['resource'])
                     or type(evidence['result']) is not str or evidence['result'] not in ('present', 'absent')):
                 raise ValueError('invalid evidence')

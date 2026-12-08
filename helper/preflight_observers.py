@@ -110,6 +110,7 @@ class DescriptorTree:
         self.paths[self.root] = '/'
         self.absent = []
         self.leaves = []
+        self.listings = []
         try:
             info = self.trusted(self.root, directory=True, path='/')
             self.nodes[0] = (self.root, None, None, stamp(info))
@@ -239,6 +240,11 @@ class DescriptorTree:
     def entries(self, directory):
         parent, name = self.parent(directory)
         fd = self.opened(parent, name, directory=True)
+        names = self.directory_names(fd)
+        self.listings.append((fd, names))
+        return names
+
+    def directory_names(self, fd):
         names = []
         with os.scandir(fd) as iterator:
             for entry in iterator:
@@ -277,6 +283,9 @@ class DescriptorTree:
             except FileNotFoundError:
                 continue
             raise Uncertain('snapshot_changed')
+        for fd, saved in self.listings:
+            if self.directory_names(fd) != saved:
+                raise Uncertain('snapshot_changed')
 
 
 def reason(error):
@@ -318,7 +327,11 @@ def legacy_alias_state(name, resource, domain):
             if ascii_alias(candidate) == domain:
                 return State.CONFLICT
         except Uncertain:
-            uncertain = True
+            # Один простой ASCII label не может стать многокомпонентным domain.
+            label = candidate.strip(' ').lower().removesuffix('.')
+            if not (candidate.isascii() and re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', label)
+                    and not label.startswith('xn--') and label[2:4] != '--'):
+                uncertain = True
     return State.UNKNOWN if uncertain else State.CLEAR
 
 
@@ -353,7 +366,6 @@ def filesystem(tree, parameters):
         except (OSError, Uncertain) as error:
             state, code, evidence = State.UNKNOWN, reason(error), ()
         checks.append(Observation('legacy.' + resource, state, code, evidence))
-    checks.append(Observation('configuration_coverage', State.UNKNOWN, 'not_implemented'))
     return checks
 
 
@@ -459,7 +471,8 @@ def nss(tree, parameters):
 
 def observe(parameters: Parameters, correlation_id: str, tree: DescriptorTree):
     """Offline caller предоставляет trust anchor; request не содержит paths/UID настройки."""
-    checks = filesystem(tree, parameters) + nss(tree, parameters)
+    from preflight_configuration import configuration
+    checks = filesystem(tree, parameters) + nss(tree, parameters) + configuration(tree, parameters)
     try:
         tree.validate()
     except (OSError, Uncertain) as error:
