@@ -296,3 +296,30 @@ Targeted Security Review: READY, blocking findings=0. PHP/Linux tests незав
 Текущий этап — 4.3.4: полный root-owned profile и минимальный admission preflight по согласованному критерию 2 gate 4.3. Следующее действие — реализация этого критерия в согласованном scope. Остальные acceptance criteria gate 4.3 не объявлены выполненными: amd64 IDN verification/trust approval, configtest/reload trust policy и reviewed admission contract к Infrastructure Executor остаются открытыми. Закрытие 4.3.3 не разрешает privileged execution или production deployment.
 
 При фиксации итогов изменены только PROGRESS и ROADMAP append-only. Код не изменялся, повторные тесты, SSH, sudo, commit/push не выполнялись.
+
+## 4.3.4 — Managed Profile & Preflight: offline implementation
+
+Переиспользованы Protocol v2 и существующие Filesystem/NSS/Configuration observers. Добавлен preflight_profile.py: strict root-owned profile v2 по прежнему fixed path с host binding, явными administrative prerequisites и baseline files SHA-256/directories membership/exact symlink targets. Existing v1 scope совместим, но admission требует v2. Missing/incomplete/drifting/unsafe profile блокирует; нет автообновления baseline или преобразования UNKNOWN в CLEAR. Capture candidate в read-only VM tool всегда оставляет prerequisites=false и ничего не устанавливает.
+
+Категории mandatory/admin/diagnostic определены фиксированными общими Python/PHP правилами и shared vectors. Неизвестный check — mandatory, conflict не понижается. Diagnostic UNKNOWN остаётся в response/warnings; mandatory/admin UNKNOWN блокирует план. Безусловно закрыты execution gate 4.3.5, amd64 IDN/ICU trust approval и configtest/reload security approval. Snapshot=null, не capability для последующей записи. Configtest/reload policy подготовлена в SECURITY, операции не реализованы/не активированы.
+
+ProcessPreflightGateway подключён к PHP planner и CLI site create, включая --dry-run. Запуск только non-root `/usr/bin/python3 -I -B`, без sudo/privileged dispatch, с controlled environment/cwd, bounded input/output и deadlines. Existing local conflicts/UNKNOWN не заменяются; добавляются preflight checks и отдельный execution blocker даже для пустого response. JSON расширен additive полями preflight/preflight_categories, остальные поля/типы/exit codes и UX сохранены. Root worker запрещён; unavailable/malformed/nonzero exit/overflow/timeout дают безопасные typed failures без raw stderr.
+
+Проверки Laradock PHP 8.4.28: **make check PHP_VERSION=8.4 PASS — 66 PHP tests / 1042 assertions**, PHPStan/PHP-CS-Fixer PASS. Python: **65 helper + 13 installer tests PASS (78)**. Покрыты v1/v2 profile compatibility, positive baseline одного/двух masters в прежнем Budget, incomplete/unsafe/file/listing/link drift, race withdrawal, false prerequisites, candidate без записи/утверждения, category parity, JSON/CLI conflicts/quiet/no-ansi, malformed/oversized/nonzero transport, timeout и реальный stalled stdin (deadline 8 s, проверяемое завершение <12 s). git diff --check PASS.
+
+Реальный CLI smoke из checkout в Laradock: exit 1/BLOCKED, clean JSON, preflight unavailable/filesystem_unsupported на OverlayFS, mandatory category; safety policy не ослаблялась. Debian VM 4.3.4 smoke не запускался. Точная read-only процедура candidate → отдельное административное review/profile placement → php8.4 bin/site create ... --dry-run --json и ожидаемые gates приведены в tests/helper/CONFIGURATION.md. Существующий production bundle не включает helper directory; пока smoke выполняется из checkout, установленный release без worker возвращает unavailable. Installer/packaging здесь не менялись.
+
+Документация дополнена append-only. Следующие blockers: targeted review/VM smoke 4.3.4, amd64 IDN trust approval, binary/native/service closure для configtest/reload и завершение 4.3.5 до любых privileged operations. Infrastructure Executor, новые универсальные observers/parsers/inventory и audit mechanisms не реализованы. Privileged v1 helper, installer, sudoers, Docker и production неизменны. SSH/sudo/commit/push не выполнялись.
+
+
+## 4.3.4 Managed Profile & Preflight — завершён
+
+По предоставленным фактическим результатам Debian 13.8 ARM64: root-owned profile v2 содержит **9 files, 5 directories, 1 symlink**, административный review выполнен. Helper suite: **65/65 tests PASS**, 9.655s. Python smoke: **4/4 assertions PASS**, exit 0, correlation `415e909bb46f43009eb4042026026b2b`. PHP CLI smoke: exit **1**, ожидаемый **BLOCKED**, correlation `41f04e0858e4409a9113decd375ff68b`.
+
+Подтверждены admission.baseline=clear/baseline_matches, administrative prerequisites CLEAR, наличие Protocol v2 и categories. Conflicts=[], errors=[], execution_supported=false, snapshot=null. IDN/configtest/execution gates остаются закрытыми: baseline не является разрешением на последующую запись.
+
+Targeted Security Review: **READY**, blocking findings=0. Независимые PHP/Linux tests были unavailable; это не PASS независимого прогона. Указанные Debian результаты и ранее зафиксированные development checks имеют отдельные источники подтверждения. Предыдущие записи об ожидаемом review/VM smoke сохраняются как исторические; ожидание закрытия 4.3.4 снято.
+
+**4.3.4 завершён; текущий этап — 4.3.5.** Зафиксировано обязательное требование к будущему executor: контролируемое обновление baseline после собственных подтверждённых изменений под общим lock, с проверкой исходного baseline, operation journal, validation и согласованным recovery/rollback инфраструктуры и baseline. Нельзя включать сторонний drift или автоматически переснимать baseline; незавершённое обновление блокирует новые изменения до восстановления. Реализация executor и открытие privileged gates этим подтверждением не разрешаются.
+
+В этой сессии обновлены только ROADMAP и PROGRESS append-only. Код не менялся, тесты повторно не запускались; SSH/sudo/commit/push не выполнялись.

@@ -8,7 +8,7 @@ use SiteManager\Application\{ProcessRunner,FileReader,ConfigurationRepository,Di
 
 final readonly class ProvisioningPlanner implements SitePlanner
 {
-    public function __construct(private ProcessRunner $processes, private FileReader $files, private DriverRegistry $drivers = new DriverRegistry())
+    public function __construct(private ProcessRunner $processes, private FileReader $files, private DriverRegistry $drivers = new DriverRegistry(), private ?\SiteManager\Application\Privilege\PreflightGateway $preflight = null)
     {
     }
     public function plan(SiteParameters $site): ProvisioningPlan
@@ -90,7 +90,24 @@ final readonly class ProvisioningPlanner implements SitePlanner
         }
         $operations[] = new PlanOperation(OperationType::Registry, $infra->registry, $site->configuration()->registryData());
         $warnings = ['Read-only proposal; no executor and no resource is created.','All observations must be revalidated under a lock before future execution.','No credentials, databases, Redis, DNS, SSL, Git or background services are provisioned.','Deny basename patterns are not a secret scanner: executor must validate paths, symlinks, ACL and isolate source root before publication.'];
-        return new ProvisioningPlan($infra, $operations, $checks, $warnings);
+        $response = null;
+        if ($this->preflight !== null) {
+            try {
+                $response = $this->preflight->request(new \SiteManager\Application\Privilege\PreflightRequest($site, true));
+                foreach ($response->checks as $check) {
+                    if ($check->category() === 'diagnostic') {
+                        $warnings[] = 'Preflight '.$check->id.': '.$check->state->value.' ('.$check->reasonCode.').';
+                    } else {
+                        $checks[] = new PlanCheck('preflight:'.$check->id, $check->state, ucfirst($check->category()).': '.$check->reasonCode);
+                    }
+                }
+            } catch (\Throwable) {
+                $checks[] = new PlanCheck('preflight:transport', CheckState::Unknown, 'Preflight unavailable');
+            }
+            // Даже чистый/неполный ответ не разрешает исполнение: gate 4.3.5 не открыт.
+            $checks[] = new PlanCheck('preflight:execution', CheckState::Unknown, 'Read-only preflight; stage 4.3.5 approval is required');
+        }
+        return new ProvisioningPlan($infra, $operations, $checks, $warnings, $response);
     }
     private function vacant(string $path): PlanCheck
     {

@@ -69,3 +69,18 @@ Debian 13.8 ARM64, web UID 1000, umask 002: mount integration PASS/exit 0 (root 
 4.3.3 Configuration Trust завершён в согласованном ограниченном scope: пользователь подтвердил Debian 13.8 ARM64 smoke (7/7 assertions, exit 0) и helper regression (56/56, exit 0); targeted Security Review — READY, blocking findings=0. Подробные результаты и ограничения независимого воспроизведения зафиксированы в PROGRESS. Offline BLOCKED, privileged_binding=false и snapshot=null сохранены.
 
 Текущий этап — 4.3.4: root-owned profile и минимальный admission preflight (критерий 2 согласованного gate 4.3). Критерий 1 закрыт; критерии 2–5 остаются незавершёнными. Весь gate 4.3, допуск Infrastructure Executor и production execution не объявляются завершёнными или разрешёнными. Согласованные acceptance criteria и backlog сохраняются без расширения.
+
+## 4.3.4 — Managed Profile & Preflight реализован offline
+
+Подготовлены strict root-owned profile v2, bounded baseline drift checks, разделение mandatory/admin/diagnostic и PHP planner/site create integration через непривилегированный transport. Существующие observers переиспользованы; configtest/reload policy подготовлена, но не активирована. Точная схема/candidate/VM smoke — tests/helper/CONFIGURATION.md. Следующий шаг — targeted review и Debian VM smoke 4.3.4, затем gate 4.3.5; это не автоматический допуск Infrastructure Executor.
+
+Сохраняются обязательные blockers: amd64 IDN trust approval; утверждение binary/module/ini/service closure для configtest/reload; реальное административное утверждение profile на сервере; полный approval 4.3.5 до любых privileged operations. V1 dispatch остаётся healthcheck-only. Snapshot не является capability. Глобальный roadmap и ранее согласованный backlog не изменены.
+
+
+## 4.3.4 завершён — текущий этап 4.3.5
+
+Managed Profile & Preflight **завершён** в согласованных offline-границах. По предоставленным результатам Debian 13.8 ARM64: profile v2 (9 files, 5 directories, 1 symlink) прошёл административный review; 65/65 helper tests PASS за 9.655s; Python smoke 4/4 assertions PASS/exit 0; PHP CLI smoke exit 1, ожидаемый BLOCKED. admission.baseline=clear/baseline_matches, administrative prerequisites CLEAR, Protocol v2/categories присутствуют, conflicts/errors пусты, execution_supported=false, snapshot=null.
+
+Targeted Security Review: **READY**, blocking findings=0. Независимые PHP/Linux tests unavailable — не обозначаются как PASS. Предыдущие записи об ожидании integration/review 4.3.4 сохраняются как исторические.
+
+**Текущий этап — 4.3.5.** IDN/configtest/execution gates остаются закрытыми; завершение 4.3.4 не разрешает privileged execution. Для будущего executor обязателен контролируемый baseline update после собственных изменений: под общим lock, с повторной проверкой исходного baseline, журналом принадлежности изменений и успешной validation; обновлять только подтверждённые dependencies собственной операции. Baseline и инфраструктура должны иметь согласованный recovery/rollback. Автоматическое принятие стороннего drift запрещено; незавершённый update блокирует последующие изменения до восстановления. Глобальный roadmap не меняется.

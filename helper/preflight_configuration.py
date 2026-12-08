@@ -7,7 +7,6 @@ import stat
 from dataclasses import dataclass
 
 from preflight_observers import Evidence, Observation, State, Uncertain, ascii_alias, reason, stamp
-from preflight_protocol import POLICY, fields, load
 
 
 @dataclass(frozen=True)
@@ -68,6 +67,7 @@ class IncludeGraph:
         # O_PATH фиксирует link inode и mount identity без перехода по ссылке.
         self.tree.vacancy(path)
         target = os.readlink(name, dir_fd=parent)
+        declared_target = target
         self.tree.budget.tick(size=len(os.fsencode(target)))
         if stamp(before) != stamp(os.stat(name, dir_fd=parent, follow_symlinks=False)):
             raise Uncertain('snapshot_changed')
@@ -76,6 +76,9 @@ class IncludeGraph:
             target = '/etc/nginx/sites-available/' + target[len(prefix):]
         if os.path.dirname(target) != '/etc/nginx/sites-available':
             raise Uncertain('config_symlink_escape')
+        if path in self.tree.read_links and self.tree.read_links[path] != declared_target:
+            raise Uncertain('snapshot_changed')
+        self.tree.read_links[path] = declared_target
         return self.path(target)
 
     def enter(self, path):
@@ -458,26 +461,8 @@ class Fpm:
 
 
 def managed_versions(tree):
-    """Узкая административная область offline smoke, не executor admission profile."""
-    try:
-        value = load(tree.read('/etc/site-manager/managed-profile.json'), 4096)
-        fields(value, ('version', 'policy', 'scope', 'machine_id', 'php_masters'))
-        if (type(value['version']) is not int or value['version'] != 1 or value['policy'] != POLICY
-                or value['scope'] != 'offline_configuration' or type(value['machine_id']) is not str
-                or not re.fullmatch('[a-f0-9]{32}', value['machine_id'])
-                or type(value['php_masters']) is not list or not value['php_masters']
-                or any(type(v) is not str or v not in ('8.4', '8.5') for v in value['php_masters'])
-                or value['php_masters'] != sorted(set(value['php_masters']))):
-            raise ValueError('invalid profile')
-        if tree.read('/etc/machine-id').strip() != value['machine_id'].encode():
-            raise Uncertain('managed_profile_host_mismatch')
-        for version in ('8.4', '8.5'):
-            if version not in value['php_masters']:
-                state, _ = tree.vacancy('/etc/php/' + version)
-                if state != State.CLEAR: raise Uncertain('managed_profile_drift')
-        return tuple(value['php_masters'])
-    except ValueError as error:
-        raise Uncertain('managed_profile_invalid') from error
+    from preflight_profile import read_profile
+    return tuple(read_profile(tree)['php_masters'])
 
 
 def configuration(tree, parameters):

@@ -55,7 +55,7 @@ final class CliFactory
         }
         if ($name === 'site') {
             $app->add(new \SiteManager\Console\SiteCreateCommand(
-                $planner ?? new Provisioning\ProvisioningPlanner(new LocalProcessRunner(), new LocalFileReader()),
+                $planner ?? new Provisioning\ProvisioningPlanner(new LocalProcessRunner(), new LocalFileReader(), preflight: new \SiteManager\Infrastructure\ProcessPreflightGateway()),
                 $inspector,
             ));
         }

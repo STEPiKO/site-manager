@@ -11,7 +11,7 @@ final readonly class ProvisioningPlan
      * @param list<PlanCheck> $preconditions
      * @param list<string> $warnings
      */
-    public function __construct(public SiteInfrastructure $infrastructure, public array $operations, public array $preconditions, public array $warnings)
+    public function __construct(public SiteInfrastructure $infrastructure, public array $operations, public array $preconditions, public array $warnings, public ?\SiteManager\Application\Privilege\PreflightResponse $preflight = null)
     {
     }
     /** @return array<string,mixed> */
@@ -33,7 +33,18 @@ final readonly class ProvisioningPlan
             'conflicts' => array_values(array_filter($checks, static fn (array $check): bool => $check['state'] === 'conflict')),
             'unknown' => array_values(array_filter($checks, static fn (array $check): bool => $check['state'] === 'unknown')),
             'warnings' => $this->warnings,
+            'preflight' => $this->preflight === null ? null : json_decode(\SiteManager\Application\Privilege\PreflightCodec::encodeResponse($this->preflight), true, 16, JSON_THROW_ON_ERROR),
+            'preflight_categories' => $this->categories(),
         ];
+    }
+    /** @return array<string,list<string>> */
+    private function categories(): array
+    {
+        $categories = ['mandatory' => [],'administrative' => [],'diagnostic' => []];
+        foreach ($this->preflight->checks ?? [] as $check) {
+            $categories[$check->category()][] = $check->id;
+        }
+        return $categories;
     }
     /** @return list<PlanCheck> */ public function conflicts(): array
     {

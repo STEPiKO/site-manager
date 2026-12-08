@@ -1,5 +1,6 @@
 """Read-only offline observers. Не импортируются рабочим privileged helper."""
 import errno
+import hashlib
 import json
 import io
 import os
@@ -36,6 +37,14 @@ class Observation:
     state: State
     reason_code: str
     evidence: tuple[Evidence, ...] = ()
+
+    def category(self):
+        if self.state != State.CONFLICT and (re.fullmatch(r'(?:nginx|fpm\.8\.[45])\.loaded_state|fpm\.8\.[45]\.ram', self.id)
+                or (self.id in ('fpm.8.4.declared_graph', 'fpm.8.5.declared_graph') and self.reason_code == 'administratively_out_of_scope')):
+            return 'diagnostic'
+        if self.id == 'managed_profile' or self.id.startswith('prerequisite.') or self.id == 'admission.configtest_reload':
+            return 'administrative'
+        return 'mandatory'
 
     def as_dict(self):
         return {'id': self.id, 'state': self.state.value, 'reason_code': self.reason_code,
@@ -111,6 +120,8 @@ class DescriptorTree:
         self.absent = []
         self.leaves = []
         self.listings = []
+        self.read_hashes = {}
+        self.read_links = {}
         try:
             info = self.trusted(self.root, directory=True, path='/')
             self.nodes[0] = (self.root, None, None, stamp(info))
@@ -263,7 +274,12 @@ class DescriptorTree:
             if not chunk:
                 break
             chunks.append(chunk)
-        return b''.join(chunks)
+        raw = b''.join(chunks)
+        digest = hashlib.sha256(raw).hexdigest()
+        if path in self.read_hashes and self.read_hashes[path] != digest:
+            raise Uncertain('snapshot_changed')
+        self.read_hashes[path] = digest
+        return raw
 
     def validate(self):
         self.mounts.validate()
@@ -472,7 +488,8 @@ def nss(tree, parameters):
 def observe(parameters: Parameters, correlation_id: str, tree: DescriptorTree):
     """Offline caller предоставляет trust anchor; request не содержит paths/UID настройки."""
     from preflight_configuration import configuration
-    checks = filesystem(tree, parameters) + nss(tree, parameters) + configuration(tree, parameters)
+    from preflight_profile import admission
+    checks = filesystem(tree, parameters) + nss(tree, parameters) + configuration(tree, parameters) + admission(tree, parameters)
     try:
         tree.validate()
     except (OSError, Uncertain) as error:

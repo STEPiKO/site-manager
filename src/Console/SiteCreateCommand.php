@@ -35,6 +35,8 @@ final class SiteCreateCommand extends Command
             ->addOption('json', null, InputOption::VALUE_NONE, 'Output JSON only; never prompt')
             ->setHelp(<<<'HELP'
 Execution is not implemented. No files, users, configuration or registry entries are created.
+Managed preflight runs locally without sudo. Mandatory UNKNOWN checks block readiness.
+Profile/baseline checks do not authorize writes; stage 4.3.5 approval is required.
 
 Examples:
   site create
@@ -201,7 +203,8 @@ HELP);
         return ['schema_version' => 1, 'mode' => 'plan', 'read_only' => true, 'execution_supported' => false,
             'dry_run_requested' => (bool)$input->getOption('dry-run'), 'readiness' => null,
             'site' => null, 'infrastructure' => null, 'operations' => [], 'preconditions' => [],
-            'conflicts' => [], 'unknown' => [], 'warnings' => [], 'errors' => []];
+            'conflicts' => [], 'unknown' => [], 'warnings' => [], 'errors' => [], 'preflight' => null,
+            'preflight_categories' => ['mandatory' => [],'administrative' => [],'diagnostic' => []]];
     }
 
     private function failure(InputInterface $input, OutputInterface $output, string $status, string $code, string $message, int $exitCode): int

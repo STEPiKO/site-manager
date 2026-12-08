@@ -83,3 +83,59 @@ python3 tests/helper/configuration_vm.py --domain configuration-probe.invalid --
 ```
 
 Для фактически предоставленной VM process.max отсутствует: ожидаемый UNKNOWN сохранён, его не надо менять ради smoke PASS. exit 0 означает только выполнение этих assertions; readiness=blocked, privileged_binding=false. Неизвестные дополнительные directives/небезопасные paths нельзя обходить ради положительного результата. Реальный повторный VM smoke после этих исправлений ещё требуется; локальные fixtures его не заменяют.
+
+## 4.3.4 — Managed admission profile и PHP CLI smoke
+
+Профиль v1 остаётся совместимым scope для наблюдений, но не проходит admission.baseline: UNKNOWN/admission_profile_required. Профиль v2 в том же `/etc/site-manager/managed-profile.json` имеет строго следующие поля:
+
+```json
+{
+  "version": 2,
+  "policy": "debian13-managed-v1",
+  "scope": "managed_preflight",
+  "machine_id": "REPLACE_WITH_EXACT_32_HEX_ETC_MACHINE_ID",
+  "php_masters": ["8.4"],
+  "prerequisites": {"fixed_layout": false, "resource_budget_reviewed": false},
+  "baseline": {"files": {}, "directories": {}, "links": {}}
+}
+```
+
+Это структура, не готовый профиль: placeholder и пустой baseline не проходят проверки. files: absolute approved configuration/NSS path → SHA-256 содержимого; directories: absolute configuration directory → полный отсортированный уникальный list names; links: sites-enabled link → точный readlink target (relative и absolute различаются). Каждый реально прочитанный config/NSS/machine-id файл, наблюдаемый config listing и sites-enabled link обязан присутствовать. Дополнительные утверждённые files/directories тоже читаются и сверяются. Полный hash profile в baseline не включается, чтобы не создавать самоссылку.
+
+Корни ограничены `/etc/nginx`, `/etc/php/<approved-version>/fpm` и фиксированными `/etc/{machine-id,nsswitch.conf,passwd,group}`; arbitrary paths/commands запрещены. Лимиты: profile 32 KiB, 64 files, 32 directories, 32 links, <=1024 names на listing и общий Budget без увеличения. SHA-256 обнаруживает drift, не подтверждает происхождение. Profile может записать только администратор; права/ACL/symlinks/hardlinks проверяются прежним DescriptorTree. Изменение profile/dependencies во время запроса отзывает evidence. Между запросами изменившиеся hashes, listing membership или link target дают UNKNOWN. Нет автоматического baseline refresh.
+
+### Подготовка кандидата на отдельной VM
+
+Нужен ранее вручную утверждённый v1 профиль из предыдущего раздела (host ID и только существующие masters) и поддержанный graph. Команда от web читает, но не пишет system files:
+
+```bash
+cd /var/www/web/tools/site-manager
+python3 tests/helper/configuration_vm.py --php 8.4 --domain configuration-probe.invalid --profile-candidate
+```
+
+Ожидается status=candidate_requires_review, readiness=blocked, privileged_binding=false. Поле profile содержит candidate, оба prerequisites всегда false. Отказ чтения/graph/limits не даёт разрешения обойти checks. Администратор отдельно сверяет closure/конфигурацию, фиксированный layout и ресурсный бюджет, явно выставляет соответствующие подтверждённые prerequisites в true и безопасно размещает reviewed объект profile (без внешней оболочки отчёта) в `/etc/site-manager/managed-profile.json`, root:root 0644/nlink=1, без symlinks и writable ACL. Не копировать кандидат автоматически и не утверждать неподтверждённое свойство. Утилита не выполняет установку/enrollment; отсутствие утверждения остаётся UNKNOWN.
+
+### Точный read-only smoke через PHP gateway
+
+Запускать от web из **рабочей копии с helper/preflight_cli.py**, PHP 8.4. Не использовать sudo:
+
+```bash
+cd /var/www/web/tools/site-manager
+php8.4 bin/site create configuration-probe.invalid --driver=laravel --php=8.4 --dry-run --json --no-interaction
+```
+
+Ожидаемый exit **1** (BLOCKED), а не 0: data.execution_supported=false; data.preflight.version=2; data.preflight.readiness=blocked; snapshot=null. При корректном reviewed baseline admission.baseline=clear/baseline_matches; prerequisites отмечены administratively_attested. Gates admission.execution_gate, admission.idn_trust, admission.configtest_reload — UNKNOWN. На исходной VM без process.max он также остаётся UNKNOWN; эта команда не исправляет конфигурацию. Legacy conflicts и UNKNOWN из PHP planner не удаляются.
+
+Машинная проверка Python части:
+
+```bash
+python3 tests/helper/configuration_vm.py --domain configuration-probe.invalid --php 8.4 \
+  --expect admission.baseline=clear:baseline_matches \
+  --expect admission.execution_gate=unknown:stage_4_3_5_required \
+  --expect admission.idn_trust=unknown:amd64_icu_trust_approval_pending \
+  --expect admission.configtest_reload=unknown:security_approval_pending
+```
+
+Ожидаемый exit 0 означает совпадение assertions, не допуск исполнения. Negative tests выполнять только на отдельных disposable fixtures: missing baseline entry, изменение hash, новый include, перенаправление link, false prerequisite, unsafe profile, snapshot race. Каждый случай обязан оставаться BLOCKED, без раскрытия содержимого файла.
+
+PHP gateway запускает `/usr/bin/python3 -I -B <checkout>/helper/preflight_cli.py` от web с очищенным окружением/cwd `/`, без sudo. Worker запрещает root, stdin <=8192 bytes, alarm 8 s, parent timeout 12 s, суммарный stdout/stderr <=65536 bytes. Raw stderr не выводится. В установленном release, где существующая packaging policy не включает helper directory, worker отсутствует и preflight возвращает unavailable; installer не менялся. Smoke этого этапа выполняется из checkout. Допуск/упаковка transport для deployment рассматриваются отдельно после 4.3.5, без загрузки web-writable кода в root process.

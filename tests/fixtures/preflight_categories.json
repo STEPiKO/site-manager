@@ -1,0 +1,17 @@
+[
+  ["fs.source", "unknown", "untrusted_metadata", "mandatory"],
+  ["admission.baseline", "unknown", "baseline_file_drift", "mandatory"],
+  ["admission.execution_gate", "unknown", "stage_4_3_5_required", "mandatory"],
+  ["admission.idn_trust", "unknown", "amd64_icu_trust_approval_pending", "mandatory"],
+  ["managed_profile", "unknown", "managed_profile_invalid", "administrative"],
+  ["prerequisite.fixed_layout", "clear", "administratively_attested", "administrative"],
+  ["prerequisite.fixed_layout", "unknown", "administrative_prerequisite_missing", "administrative"],
+  ["admission.configtest_reload", "unknown", "security_approval_pending", "administrative"],
+  ["nginx.loaded_state", "unknown", "runtime_state_not_observed", "diagnostic"],
+  ["fpm.8.4.ram", "unknown", "ram_capacity_not_proven", "diagnostic"],
+  ["fpm.8.4.ram", "conflict", "conflict", "mandatory"],
+  ["fpm.8.5.declared_graph", "unknown", "administratively_out_of_scope", "diagnostic"],
+  ["fpm.8.5.declared_graph", "unknown", "untrusted_metadata", "mandatory"],
+  ["fpm.8.5.declared_graph", "conflict", "administratively_out_of_scope", "mandatory"],
+  ["new_check", "unknown", "unknown", "mandatory"]
+]
