@@ -27,7 +27,7 @@ final class SiteCreateCommand extends Command
 
     protected function configure(): void
     {
-        $this->setDescription('Build a site provisioning plan (privileged execution is security-gated)')
+        $this->setDescription('Create site infrastructure using the trusted Debian helper')
             ->addArgument('domain', InputArgument::OPTIONAL, 'Domain in Unicode or Punycode')
             ->addOption('driver', null, InputOption::VALUE_REQUIRED, 'Application driver: laravel, php or static')
             ->addOption('php', null, InputOption::VALUE_REQUIRED, 'PHP version; installed inventory supplies interactive choices')
@@ -35,11 +35,9 @@ final class SiteCreateCommand extends Command
             ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Plan only; never execute site mutations')
             ->addOption('json', null, InputOption::VALUE_NONE, 'Output JSON only; never prompt')
             ->setHelp(<<<'HELP'
-Privileged execution requires independently approved and installed helper authority.
-Approvals are currently closed. --dry-run never creates site resources.
-Preflight uses the installed fixed helper with sudo -n, or local read-only fallback when absent. Mandatory UNKNOWN checks block readiness.
-Architecture approval permits development only. ICU, configtest/reload and execution
-activation approvals remain mandatory; profile/baseline checks do not authorize writes.
+Execution uses the root-owned installed Site Manager release through explicit sudo.
+Authenticate with sudo -v before running this command. --dry-run performs read-only
+preflight and never creates site resources. Creation repeats checks under flock.
 
 Examples:
   site create
@@ -161,7 +159,7 @@ HELP);
             $this->renderer->render(new InspectionResult($status, $data), $input, $output, 'create');
             return in_array($status, ['ready','completed'], true) ? Command::SUCCESS : Command::FAILURE;
         } catch (\Throwable) {
-            return $this->failure($input, $output, 'unavailable', $attempted ? 'execution_outcome_unknown' : 'planning_failed', $attempted ? 'Unable to report the operation. Inspect the journal before retrying.' : 'Unable to obtain a provisioning plan. No changes were made.', Command::FAILURE);
+            return $this->failure($input, $output, 'unavailable', $attempted ? 'execution_outcome_unknown' : 'planning_failed', $attempted ? 'Unable to report the operation. Inspect /var/lib/site-manager/sites.pending and backups before retrying.' : 'Unable to obtain a provisioning plan. No changes were made.', Command::FAILURE);
         }
     }
 

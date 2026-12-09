@@ -114,3 +114,46 @@ Bash/Zsh используют штатную Symfony completion: create, options
 При trusted установленном v2 helper site create использует sudo -n для preflight, без password prompts. Аутентификацию разработчик выполняет отдельно в том же TTY; сама она approvals не открывает. Без helper сохраняется local read-only planning. `--dry-run` никогда не создаёт ресурсы сайта. После обязательного approval обычный create может вернуть execution.status=completed (exit 0), rolled_back/recovery_required/unavailable/blocked (exit 1). Invalid input — exit 2. При возможном выполнении mode=execution/read_only=false; при потере ответа требуется проверка journal, а не утверждение «No changes».
 
 Recovery предусмотрен только fixed v2 helper operation site.recover с operation_id (32 lowercase hex); новая CLI recovery command не добавлялась. Точный VM-сценарий, включая два сайта и concurrency: tests/executor/DEBIAN_VM.md. Сейчас approval pins не заполнены, реальные mutations остаются заблокированными.
+
+## Site Manager Lite — действующие команды управления
+
+Ранее описанные approval/profile ограничения `site create` относятся только к
+complex executor. Lite использует root-owned установленную release и обычный sudo.
+Вызовы ниже выполняет администратор без root UID; `sudo -v` предварительно получает
+обычную административную авторизацию. CLI использует `sudo -n`, пароль в stdin JSON
+не передаётся. Непривилегированный web без sudo может использовать list/info/inspect.
+
+```sh
+sudo -v
+site create
+site create пример.рф --driver=laravel --php=8.4 --dry-run
+site create example.test --driver=php --php=8.5 --no-interaction
+site create static.test --driver=static --json
+site list
+site info example.test --json
+site edit example.test --document-root=web
+site edit example.test --php=8.4
+site php example.test
+site php example.test 8.5
+site disable example.test
+site enable example.test
+site logs example.test --type=access --lines=100
+site logs example.test --type=php --json
+site remove example.test --confirm=example.test
+# Необратимо: source, runtime, logs. Подтверждение обязательно и при --json/-n.
+site remove static.test --purge --confirm=static.test
+```
+
+Edit принимает существующий безопасный public subdirectory с доступом www-data;
+Laravel использует только public. Подготовку нового каталога/ACL выполняет deploy-user.
+Driver/domain не меняются. Disable отключает HTTP vhost, но сохраняет pool и данные.
+Logs — ограниченный tail, без follow; типы access/error/php, 1–1000 строк, максимум 4 MiB.
+JSON ошибок содержит status/message, create сохраняет существующий plan/execution DTO.
+Remove без purge сохраняет source/runtime/logs и identity; с purge identity тоже
+сохраняется, чтобы старые процессы не получили переиспользованный UID. Повторный
+create с тем же доменом не импортирует оставшиеся ресурсы и сообщает конфликт.
+
+Create готовит инфраструктуру HTTP, а не содержимое приложения: Git, Composer,
+Artisan, БД, Redis, SSL и deployment сюда не входят. Новые файлы deploy-user должен
+создавать с наследуемыми ACL; перенос файлов с чужими ACL/chmod требует отдельной
+проверки. Существующие вручную изменённые vhost/pool не перезаписываются.

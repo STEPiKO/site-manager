@@ -54,12 +54,15 @@ final class CliFactory
             $app->add($command);
         }
         if ($name === 'site') {
-            $provisioning = new \SiteManager\Infrastructure\ProcessProvisioningGateway();
+            $provisioning = new \SiteManager\Infrastructure\SiteManagementGateway();
             $app->add(new \SiteManager\Console\SiteCreateCommand(
-                $planner ?? new Provisioning\ProvisioningPlanner(new LocalProcessRunner(), new LocalFileReader(), preflight: $provisioning),
+                $planner ?? $provisioning,
                 $inspector,
                 executor: $provisioning,
             ));
+            foreach (['edit','enable','disable','php','logs','remove'] as $operation) {
+                $app->add(new \SiteManager\Console\SiteManageCommand($operation, $provisioning));
+            }
         }
         return $app;
     }

@@ -70,6 +70,24 @@ fi
 install -d -m 755 /etc/site-manager /etc/site-manager/sites /var/lib/site-manager
 install -d -m 750 /var/log/site-manager
 if [[ ! -e /etc/site-manager/config.yaml && ! -L /etc/site-manager/config.yaml ]]; then printf 'schema_version: 1\n' > /etc/site-manager/config.yaml; fi
+# Каталоги сайта создаются один раз; существующие чужие пути не исправляются.
+for dir in /var/www /var/lib/sites /var/log/sites /run/site-manager; do
+ if [[ -e $dir || -L $dir ]]; then
+  safe "$dir" && [[ -d $dir ]] || exit 1
+ else
+  safe "$(dirname "$dir")" || exit 1
+  install -d -m 755 "$dir"
+ fi
+done
+# /run очищается при reboot; FPM socket parent восстанавливает systemd-tmpfiles.
+safe /etc/tmpfiles.d && [[ -d /etc/tmpfiles.d ]] || exit 1
+policy=/etc/tmpfiles.d/site-manager-sites.conf
+printf 'd /run/site-manager 0755 root root -\n' > "$stage/sites-tmpfiles.conf"
+if [[ -e $policy || -L $policy ]]; then
+ safe "$policy" && [[ -f $policy ]] && cmp -s "$stage/sites-tmpfiles.conf" "$policy" || exit 1
+else
+ install -m 644 "$stage/sites-tmpfiles.conf" "$policy"
+fi
 for name in server site; do
  [[ -L /usr/local/bin/$name ]] || ln -s "$base/current/bin/$name" /usr/local/bin/$name
 done

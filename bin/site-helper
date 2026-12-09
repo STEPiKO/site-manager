@@ -1,0 +1,76 @@
+#!/usr/bin/php8.4
+<?php
+
+declare(strict_types=1);
+
+// Запуск только из независимо установленной root-owned release, никогда из checkout.
+if (!function_exists('posix_geteuid') || posix_geteuid() !== 0 || PHP_OS_FAMILY !== 'Linux') {
+    exit(1);
+}
+umask(0077);
+ini_set('display_errors', 'stderr');
+set_error_handler(static function (int $severity, string $message, string $file, int $line): bool {
+    if ((error_reporting() & $severity) === 0) {
+        return false;
+    }
+    throw new ErrorException($message, 0, $severity, $file, $line);
+});
+$root = dirname(__DIR__);
+if (!preg_match('~^/opt/site-manager/releases/[a-f0-9]{40}$~D', $root)) {
+    exit(1);
+}
+$safe = static function (string $path): void {
+    $info = lstat($path);
+    if ($info === false || $info['uid'] !== 0 || ($info['mode'] & 0022) !== 0
+        || !in_array($info['mode'] & 0170000, [0040000,0100000], true)
+        || (($info['mode'] & 0170000) === 0100000 && $info['nlink'] !== 1)) {
+        throw new RuntimeException('Untrusted helper installation');
+    }
+};
+try {
+    for ($path = $root; ; $path = dirname($path)) {
+        $safe($path);
+        if ($path === '/') {
+            break;
+        }
+    }
+    foreach (['src','vendor','bin'] as $directory) {
+        $safe($root.'/'.$directory);
+        $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root.'/'.$directory, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::SELF_FIRST);
+        foreach ($files as $file) {
+            $safe($file->getPathname());
+        }
+    }
+    require $root.'/vendor/autoload.php';
+    $payload = '';
+    $deadline = microtime(true) + 10;
+    while (!feof(STDIN)) {
+        $read = [STDIN];
+        $write = $except = [];
+        if (microtime(true) >= $deadline || stream_select($read, $write, $except, 1) === false) {
+            throw new RuntimeException('Request input deadline exceeded');
+        }
+        if ($read === []) {
+            continue;
+        }
+        $chunk = fread(STDIN, 8193 - strlen($payload));
+        if ($chunk === false) {
+            throw new RuntimeException('Request input unavailable');
+        }
+        $payload .= $chunk;
+        if (strlen($payload) > 8192) {
+            break;
+        }
+    }
+    if (strlen($payload) > 8192) {
+        throw new InvalidArgumentException('Invalid request size');
+    }
+    $request = json_decode($payload, true, 16, JSON_THROW_ON_ERROR);
+    if (!is_array($request)) {
+        throw new InvalidArgumentException('Invalid request');
+    }
+    $response = (new \SiteManager\Application\Provisioning\SiteManager())->handle($request);
+} catch (Throwable $error) {
+    $response = ['status' => 'blocked','message' => $error->getMessage()];
+}
+echo json_encode($response, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)."\n";

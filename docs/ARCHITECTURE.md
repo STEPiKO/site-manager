@@ -1,6 +1,48 @@
 # ARCHITECTURE
 
-Console → Inspector → ProcessRunner/FileReader → локальные адаптеры. Constructor DI позволяет подменить инфраструктуру. Сейчас только чтение, без контейнера зависимостей. Дальнейшие application services разделяются по операциям; configuration objects и DTO должны появиться вместе со строгой схемой конфигурации. Symfony Lock, Filesystem, Finder, YAML, Twig и Monolog установлены, но пока не задействованы.
+## Действующая архитектура Site Manager Lite
+
+Диагностика: Console → Inspector → ProcessRunner/FileReader. Управление:
+существующий SiteCreateCommand и SiteManageCommand → SiteManagementGateway →
+`sudo -n -- /usr/bin/php8.4 /opt/site-manager/current/bin/site-helper` → SiteManager.
+Constructor DI сохраняется. SiteParameters, DomainName/ext-intl, SiteInfrastructure,
+DriverRegistry и SiteConfiguration переиспользуются; list/info остаются в Inspector.
+SiteTemplates переносит существующие Nginx/FPM настройки в PHP без Python ICU.
+
+Helper принимает только параметры операции, пересчитывает пути и шаблоны, проверяет
+root-owned release до autoload. Debian packages, системные ini/includes/modules и
+конфигурации входят в административную доверенную базу. Ни сайт, ни web checkout
+не загружаются в root-процесс. SiteCommandRunner использует Symfony Process argv,
+очищенное окружение, timeout и ограничение вывода; сырой config dump не выдаётся CLI.
+
+SiteManager сериализует операции flock в `/var/lib/site-manager/sites.lock`.
+Create повторяет preflight под lock: canonical aliases, NSS, существующие ресурсы,
+штатные nginx -T/php-fpm -tt, доступность нужных служб. Nginx literal/wildcard names
+проверяются по dump; regex/dynamic names требуют ручной настройки, универсального
+парсера нет. Конфигурации готовятся через atomic rename, затем configtest всех
+затронутых FPM masters и Nginx, reload, YAML registry последней операцией.
+
+Перед изменением сохраняются root-only `site-backup-{id}` (manifest + `.bak`) и
+`sites.pending`. Ошибка восстанавливает прежние конфигурации и links, затем повторяет
+configtest/reload при необходимости. При неполном восстановлении/обрыве новые
+операции блокируются до ручного разбора. Это не crash-safe transaction engine:
+нет автоматического recovery, account rollback или гарантии loaded-state при crash.
+Новые аккаунты/каталоги после неудачного create сохраняются для осмотра.
+
+Source принадлежит web, runtime identity получает r-x/default ACL; Laravel storage
+и bootstrap/cache — rwx. Nginx получает traversal ancestors и чтение public,
+`disable_symlinks on`. Runtime tmp/sessions принадлежат отдельному пользователю.
+Mutable source/runtime очищаются через runuser их владельца; purge отвергает mounts,
+не следует symlinks. UID/group сохраняются даже после purge во избежание повторного
+использования UID, пока старые FPM workers завершаются.
+
+Edit меняет PHP и существующий document root, сохраняя driver/domain. Disable снимает
+HTTP vhost, pool сохраняется. Изменённые вручную конфигурации не перезаписываются:
+требуется ручная сверка с шаблоном. Remove по умолчанию сохраняет данные; `--purge`
+требует явного подтверждения домена. Секреты в registry не сохраняются.
+
+Ниже — описание диагностики и исторических контрактов v0.4 complex executor.
+Разделы про authority/pins/profiles/baseline/journal больше не задают активный workflow.
 
 Результаты представлены InspectionResult, сайт — SiteConfiguration. ConfigurationRepository читает строгую YAML-схему без загрузки объектов. Monolog используется для событий завершения; stderr позволяет внешнему сборщику сохранять журнал без записи инфраструктуры самим CLI.
 

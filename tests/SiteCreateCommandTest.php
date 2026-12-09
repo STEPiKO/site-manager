@@ -107,7 +107,7 @@ final class SiteCreateCommandTest extends TestCase
             self::assertSame($driver === 'static' ? null : '8.5', $planner->requests[0]->phpVersion);
             self::assertSame('public', $planner->requests[0]->documentRoot);
             self::assertStringContainsString('BLOCKED', $tester->getDisplay());
-            self::assertStringContainsString('Privileged execution is disabled', $tester->getDisplay());
+            self::assertStringContainsString('Read-only plan. No changes were made.', $tester->getDisplay());
             if ($driver === 'static') {
                 self::assertStringNotContainsString('PHP version (installed', $tester->getDisplay());
             }

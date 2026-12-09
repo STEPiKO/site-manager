@@ -1,5 +1,30 @@
 # SECURITY
 
+## Действующая модель Site Manager Lite
+
+Single-admin Debian: root и системные пакеты/configuration trusted. Активный
+mutating entrypoint — `bin/site-helper` установленной root-owned PHP release;
+`site` по-прежнему запрещает прямой root запуск. Явный sudo с обычной административной
+авторизацией, без новых NOPASSWD/wildcard правил. Исторический v1 helper.healthcheck
+не расширяется. Подробности активного workflow — ARCHITECTURE.md.
+
+Защита: allowlist операций/типов, ext-intl IDN, вычисляемые фиксированные пути,
+запрет symlink/hardlink в конфигурациях, root ownership и запрет group/other write,
+проверка владельцев source/runtime, создание дерева до передачи web, узкие ACL,
+argv Symfony Process, flock, backup, native configtest перед reload.
+Нельзя параллельно менять управляемые конфигурации сторонними инструментами.
+При `sites.pending` сначала вручную сверить ресурсы и backup, не удалять marker вслепую.
+
+Границы: нет защиты от hostile root, компрометации Debian packages или deploy-user web,
+который владеет всеми исходниками. Не гарантируется crash durability/recovery/loaded
+state; metadata check не является descriptor-based transaction. Mutable trees не
+обходятся с root для выполнения кода или рекурсивного chown. UID после удаления
+сохраняется. Логи могут содержать данные приложения и выдаются только по запросу;
+сырые config dumps и stderr системных команд в ответе не раскрываются.
+
+Ниже сохранены исторические контракты v0.3/v0.4 complex executor. Approval gates,
+authority и custom ICU binding не применяются к Lite endpoint.
+
 Утилита /opt/site-manager принадлежит root. Deploy-пользователь web, home /var/www/web. Сайты /var/www/<domain>; отдельный runtime-пользователь без shell. Код принадлежит web, runtime пишет только в необходимые каталоги. Nginx www-data получает ACL только к публичным файлам; .git, ключи и секреты закрыты. Git, Composer, Artisan и build никогда не запускаются от root. Нельзя загружать изменяемые пользователем PHP-файлы или шаблоны в привилегированный процесс. Не использовать широкие sudoers wildcard rules. Перед будущими изменениями проверять пути и все компоненты symlink, владельцев и права. Адаптер отклоняет symlink во всех компонентах пути; конкурентная подмена между проверкой и чтением пока не исключена. Site info намеренно не выводит содержимое YAML.
 
 ## Privilege Management 0.3.0 — implementation and integration verified, production deployment pending

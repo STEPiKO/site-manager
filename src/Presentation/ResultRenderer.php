@@ -196,12 +196,16 @@ final class ResultRenderer
         $data = $result->data;
         if (($data['mode'] ?? 'plan') === 'execution') {
             $output->writeln('Execution result: '.OutputFormatter::escape($data['execution']['status'] ?? 'unavailable'));
-            $output->writeln('Operation: '.OutputFormatter::escape($data['execution']['operation_id'] ?? 'unknown; inspect helper audit'));
+            $output->writeln('Operation: '.OutputFormatter::escape($data['execution']['operation_id'] ?? 'unknown; inspect sites.pending'));
+
         } else {
-            $output->writeln('Read-only plan. Privileged execution is disabled. No changes were made.');
+            $output->writeln('Read-only plan. No changes were made.');
+        }
+        if (is_string($data['execution']['message'] ?? null)) {
+            $output->writeln(OutputFormatter::escape($data['execution']['message']));
         }
         if (($data['execution']['status'] ?? null) === 'blocked') {
-            $output->writeln('Execution: BLOCKED (security gate or plan preconditions).');
+            $output->writeln('Execution: BLOCKED (helper unavailable or preconditions failed).');
         }
         if ($data['errors'] !== []) {
             $this->section($output, 'Errors');
@@ -222,7 +226,7 @@ final class ResultRenderer
             $paths[] = [$name,$this->planPath($path ?? 'not applicable', $output)];
         }
         $this->table($output, ['Property','Value'], $paths, true);
-        $this->section($output, 'Ordered operations (not executed)');
+        $this->section($output, ($data['mode'] ?? 'plan') === 'execution' ? 'Provisioning operations' : 'Ordered operations (not executed)');
         $operations = [];
         foreach ($data['operations'] as $operation) {
             $operations[] = [$operation['sequence'],$operation['type'],$this->planPath($operation['target'], $output)];
@@ -272,9 +276,12 @@ final class ResultRenderer
                 $output->writeln('  '.OutputFormatter::escape(wordwrap($warning, max(20, $this->width() - 2), "\n  ")));
             }
         }
-        $this->section($output, 'Readiness');
+        $this->section($output, ($data['mode'] ?? 'plan') === 'execution' ? 'Preflight readiness (before execution)' : 'Readiness');
         $output->writeln(sprintf('Clear: %d  Conflict: %d  Unknown: %d', $counts['clear'], $counts['conflict'], $counts['unknown']));
         $output->writeln('<options=bold>['.$this->color(strtoupper($data['readiness'])).']</>');
+        if (($data['mode'] ?? 'plan') === 'execution') {
+            $output->writeln('Final result: '.OutputFormatter::escape(strtoupper($data['execution']['status'] ?? 'unavailable')));
+        }
         if (!$output->isVerbose()) {
             $output->writeln('Use -v for operation parameters and full paths; --json for the complete plan.');
         }

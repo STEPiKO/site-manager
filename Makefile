@@ -13,7 +13,7 @@ ARTISAN_ARGS ?=
 .PHONY: help workspace laravel-workspace laravel-workspace-root node-workspace docker-laravel-up composer laravel-artisan
 
 help:
-	@echo 'make verify PHP_VERSION=8.4 — Run all checks, summarize results and save logs'
+	@echo 'make verify PHP_VERSION=8.4 — Run unit checks (including site lifecycle), summarize results and save logs'
 	@echo 'make php-build              — Build workspace and FPM 8.4/8.5'
 	@echo 'make php-up PHP_VERSION=8.5 — Start selected runtime without building'
 	@echo 'make php-switch PHP_VERSION=8.5 — Switch HTTP and default CLI version'

@@ -3,7 +3,7 @@
 Текущий этап ничего не развёртывает. Будущий deploy использует один рабочий каталог и git pull --ff-only; атомарность не гарантируется. Composer install требует composer.lock; composer update запрещён. Миграции, build, maintenance, кеширование и restart настраиваются отдельно. Laravel cache:clear/optimize:clear запрещены без проверки Redis ACL: очистка только своего prefix. Locks, sessions, queues используют persistent Redis. Queue worker — отдельный systemd unit, scheduler — timer, PHP в ExecStart указан явно. Runtime /var/lib/sites/<domain>, журналы /var/log/sites/<domain>.
 
 
-## Установка read-only версии на Debian 13
+## Установка CLI на Debian 13
 
 Только утилита использует `/opt/site-manager/releases/<sha>`, `current` и `previous`. Сайты сохраняют один Git working copy. Ссылки переключаются атомарно через rename в /opt/site-manager. Пара current/previous не является единой транзакцией при аварийном завершении процесса.
 
@@ -116,3 +116,50 @@ sudo -v требует успешного интерактивного ввод�
 Предыдущий статус production deployment pending является историческим и заменён настоящим подтверждением. VM E2E использовал вручную установленный root-owned release; отдельно подтверждена production-установка основным installer. Конкурентная запись во время реальной ротации по-прежнему отдельно не тестировалась; production debug validation не подменяет такой тест.
 
 Следующий milestone — **v0.4.0 Site Provisioning**. При фиксации результатов изменена только документация; новые тесты и production-операции не выполнялись.
+
+## Site Manager Lite — установка и ручная проверка
+
+В текущем workflow команды изменения доступны через `bin/site-helper` из той же
+root-owned release, которую уже собирает installer. Helper не берётся из web checkout;
+Composer остаётся под web и использует существующий lock. Обновить независимо
+проверенные `scripts/*` в `/root/site-manager-installer` перед установкой выбранного
+commit. Незакоммиченные изменения этим installer не устанавливаются.
+
+```sh
+# macOS Host, существующий Laradock workspace84 — запускает разработчик
+make verify PHP_VERSION=8.4
+# Debian test VM, только после проверки и выбора commit, выполняет администратор
+sudo bash /root/site-manager-installer/update.sh REVIEWED_COMMIT_SHA
+sudo -v
+site create smoke.example.test --driver=php --php=8.4 --dry-run
+site create smoke.example.test --driver=php --php=8.4
+site php smoke.example.test 8.5
+site disable smoke.example.test
+site enable smoke.example.test
+site logs smoke.example.test --type=error
+site remove smoke.example.test --purge --confirm=smoke.example.test
+```
+
+Installer создаёт отсутствующие root-owned `/var/lib/sites`, `/var/log/sites`,
+`/run/site-manager`, сохраняет чужие объекты отказом, устанавливает точную tmpfiles
+policy для socket parent после reboot. Нужны существующие web/www-data/adm,
+PHP 8.4 CLI с intl/posix, целевые FPM 8.4/8.5, Nginx, ACL, getent, util-linux,
+shadow tools и systemd. Пакеты, sudoers и окружение не создаются автоматически.
+Общий `/var/www` должен принадлежать root и не допускать group/other write;
+исходники конкретных сайтов будут принадлежать web.
+
+VM acceptance дополнительно: Laravel + Static + IDN; HTTP через локальный Host header;
+Nginx читает public, runtime не пишет index.php/.env и чужой site, но пишет Laravel
+storage/bootstrap/cache; default ACL новых файлов; native configtest/reload; второй
+сайт; конфликт domain/user/path; symlinks; PHP switch rollback; remove keep/purge;
+reboot восстанавливает socket parent. Создание/запуск приложений не выполняются root.
+Unit tests используют temporary filesystem и fake системные команды, не доказывают
+реальные Debian ACL/service semantics. Результаты VM и текущего verify — unavailable.
+
+Ручное восстановление: остановить сторонние изменения, прочитать root-only
+`/var/lib/site-manager/sites.pending`, затем `manifest.json` указанного backup.
+`files` перечисляет исходные пути и наличие; N-й элемент соответствует `N.bak`,
+если `existed=true`. Восстановить содержимое/отсутствие и `enabled_target`, проверить
+Nginx/FPM и выполнить нужные reload. Сверить registry и оставшиеся account/directories.
+Только после этого убрать pending marker. Не удалять пользовательские данные при
+восстановлении вслепую. Автоматический crash recovery и очистка backups отсутствуют.

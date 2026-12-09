@@ -94,3 +94,19 @@ Readiness=ready теперь поддерживается v2 codec, но тре�
 ## Authority Policy v2 — Debian TCB (2026-12-09)
 
 Принято: Debian packages/Python/ICU/glibc/loader входят в TCB managed single-admin сервера. Причина: полная recursive native closure дублировала package manager/loader и блокировала завершение v0.4.0. Следствие: package binary updates не требуют повторного file hashing; административные конфигурации и точки расширения сохраняют drift/metadata контроль. Компрометация root/package supply chain вне модели. Подробный контракт — SECURITY.md, Authority Policy v2.
+
+
+## Site Manager Lite — управление сайтами (2026-12-09)
+
+Решения complex executor выше заменены для активного workflow: Debian и root-owned
+системные конфигурации доверены одному администратору. Новый endpoint установлен
+в существующей проверенной PHP release, использует ext-intl и Symfony Process;
+старый v1 Python healthcheck остаётся неизменным. Отдельная копия vendor/новый installer
+helper не нужны. Не используются authority/pins/profiles/baseline/ICU ctypes.
+
+Выбран один исполнитель с flock, файловыми backups и обычным try/restore. Причина —
+простое обслуживание стандартного Debian без собственной системы безопасности.
+Следствия: crash требует ручного восстановления; побочные эффекты useradd и новые
+каталоги не откатываются автоматически; custom configs и legacy registrations
+не импортируются. Ненужный UID после remove сохраняется до ручного завершения
+старых процессов и удаления администратором. Изменение driver/domain — новый сайт.

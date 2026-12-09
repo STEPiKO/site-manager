@@ -447,3 +447,70 @@ TCB policy и pins (None) сохранены. Проверки не запуск
 FixedProcess сохраняет до 4096 bytes stderr в памяти; в существующий root-only helper-audit.jsonl попадают только exact allowlisted строки (остальное [redacted stderr]), exit/signal/errno, фиксированная причина, action и operation correlation. stdout/argv/exception text не сохраняются. Diagnostics пишутся после process cleanup, в том числе при exhausted process budget; audit failure остаётся fail-closed. Recovery engine не менялся. Regression tests добавлены для argv, redaction/injection/truncation/nonzero/spawn/timeout/output limit и защищённого audit (mode/hardlink/symlink).
 
 Pins/authority policy сохранены. Тесты/syntax checks не запускались; VM не восстанавливалась, installation/SSH/sudo/commit/push не выполнялись. Backup ~/LimaBackups/site-manager-test-before-executor-20261209-005012 содержит disk и VZ metadata; консистентность backup не проверялась. Следующий шаг — ручной verify, остановка VM, сохранение failed instance, восстановление backup, установка reviewed helper и повторный authoritative preflight/site.create. Не сбрасывать pending intent вручную.
+
+## Site Manager Lite — управление сайтами (2026-12-09)
+
+Ветка feature/site-manager-lite. Реализован активный workflow create/list/info/edit/
+enable/disable/php/logs/remove. Существующий SiteCreateCommand, Inspector list/info,
+DomainName/ext-intl, SiteParameters/Infrastructure, drivers, YAML DTO и installer
+переиспользованы. SiteManagementGateway подключён вместо ProcessProvisioningGateway;
+старые authority/pins/ICU ctypes/profiles/baseline/transaction engine и parser suite
+не вызываются активным CLI. Старый v1 healthcheck и historical tests сохранены.
+
+Новый root-owned bin/site-helper распространяется существующим production bundle,
+проверяет release до autoload и принимает ограниченный JSON. Системные операции —
+Symfony Process argv с очищенным environment и лимитами. SiteManager: flock,
+canonical domain/NSS/path/config conflicts, отдельный system user/group, flat source
+web-owned с узкими/default ACL, runtime/tmp/sessions, logs, Nginx/FPM 8.4/8.5,
+native configtest/reload и registry последней операцией. Шаблоны перенесены в PHP
+с сохранением Laravel front controller, PHP/static policy и FPM ondemand.
+
+Edit меняет PHP/existing document root; Laravel только public, driver/domain
+сохраняются. Disable снимает HTTP link и сохраняет pool. Logs — bounded tail без
+follow, с отказом для symlink/hardlink. Remove требует подтверждения домена,
+данные удаляются только при --purge: source/runtime через непривилегированного
+владельца, logs из защищённого каталога, mounts отвергаются. UID/group сохраняются
+даже после purge до ручного завершения старых процессов и удаления администратором.
+
+Перед mutation создаются root-only backups и sites.pending. Ошибка восстанавливает
+configs/links и при необходимости перезагружает прежние настройки. Interrupted/
+failed restore/partial purge блокирует следующие операции; автоматического crash
+recovery нет. Аккаунты и новые каталоги после неудачного create не удаляются.
+Ручные config edits и legacy registrations требуют ручной миграции; импорт не добавлен.
+Installer создаёт отсутствующие базовые каталоги и tmpfiles policy для /run/site-manager;
+не меняет чужие объекты, sudoers, Laradock или scripts/php-switch.py.
+
+Добавлены PHPUnit scenarios: static/IDN lifecycle и второй сайт, Laravel ACL argv,
+PHP switch, edit/logs, restore после configtest/reload failures, failed restore marker,
+symlink/manual config/wildcard conflicts, remove confirmation/mounted purge refusal,
+fixed gateway argv/JSON и неизвестный результат при потере ответа. Системные команды
+заменены fake; файловые операции — только temporary trees. Обновлены renderer tests,
+AGENTS, ARCHITECTURE, DECISIONS, SECURITY, COMMANDS и DEPLOYMENT. Existing make verify
+автоматически включает новые PHPUnit tests; его набор проверок сохранён.
+
+Проверки, линтеры, syntax checks, PHP, Docker/VM, SSH, sudo, commit/push агентом
+не запускались. Текущие результаты verify и Debian integration: unavailable.
+Прошлые PASS относятся к complex executor и не подтверждают эту реализацию.
+Следующий шаг разработчика: `make verify PHP_VERSION=8.4`; затем независимый review,
+установка выбранного commit штатным installer на существующую site-manager-test VM
+и acceptance из docs/DEPLOYMENT.md. Production не изменён. Git/Composer/Artisan,
+SSL, БД/Redis, deployment и остальные будущие функциональные блоки не реализовывались.
+
+## Site Manager Lite — форматирование после ручного verify (2026-12-09)
+
+Ручной verify `20261209-121335-6tdMOK`: PHPUnit, PHPStan, Python helper,
+Python installer и Shell syntax PASS; PHP-CS-Fixer FAIL, всего 16 s.
+По lint.log исправлено форматирование двух match-выражений в SiteManager.php;
+поведение не изменено. Проверки повторно агентом не запускались.
+Следующий шаг разработчика: `make lint PHP_VERSION=8.4`; Debian integration
+по-прежнему unavailable.
+
+## Site Manager Lite — типизация журнала fake-команд после verify (2026-12-09)
+
+Ручной verify `20261209-121428-9SdWae`: PHPUnit, PHP-CS-Fixer, Python helper,
+Python installer и Shell syntax PASS; PHPStan FAIL, всего 16 s.
+PHPStan сохранял сужение calls до пустого массива после прямого присваивания в тесте,
+не учитывая запись через внедрённый runner внутри SiteManager. Сброс перенесён
+в LifecycleCommands::resetCalls(); проверка двух reload при восстановлении сохранена.
+Production-код не изменён. Повторные проверки агентом не запускались.
+Следующий шаг разработчика: `make verify PHP_VERSION=8.4`.
