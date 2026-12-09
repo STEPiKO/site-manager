@@ -514,3 +514,37 @@ PHPStan сохранял сужение calls до пустого массива
 в LifecycleCommands::resetCalls(); проверка двух reload при восстановлении сохранена.
 Production-код не изменён. Повторные проверки агентом не запускались.
 Следующий шаг разработчика: `make verify PHP_VERSION=8.4`.
+
+## Site Manager Lite — блок управления сайтами завершён (2026-12-09)
+
+По результатам разработчика: `make verify PHP_VERSION=8.4` — все 6 проверок PASS.
+На существующей Lima VM site-manager-test (Debian 13, aarch64) восстановлена копия
+до старого executor; прежний instance сохранён отдельно. Старый тестовый каталог
+/opt/site-manager перенесён в /opt/site-manager.before-lite. Штатный installer
+установил commit 50b492a85f6a8ba5e9815ee0a0346fc4918aa9f5, exit code 0.
+
+Базовый smoke create/list/info/disable/enable/remove --purge прошёл. Расширенная
+приёмка пользователя завершилась `SITE_MANAGER_LITE_ACCEPTANCE=PASS`:
+- Laravel driver с кириллическим доменом и нормализацией в Punycode; HTTP fallback
+  на тестовый front controller, запись из FPM в storage/framework/cache и bootstrap/cache.
+- PHP 8.4 и Static: ожидаемые HTTP-ответы через curl внутри VM.
+- Runtime читает свои исходники и .env, но не изменяет их и не создаёт файлы в source;
+  tmp/sessions writable; www-data не читает .env; проверенные межсайтовые чтение
+  секретов и запись в Laravel storage запрещены. Проверено наследование ACL
+  для созданного web каталога storage/framework/cache.
+- Повторное создание отклонено именно по конфликту существующего ресурса.
+- Все три тестовых сайта удалены с --purge; отсутствие source/runtime/logs,
+  registry, Nginx configs/links и FPM pools подтверждено сценарием.
+
+Блок управления сайтами закрыт в согласованном объёме. Границы evidence: Laravel
+framework не устанавливался — проверен драйвер с тестовым front controller.
+PHP 8.5 отсутствует и не устанавливался; native переключение 8.4/8.5, edit/logs,
+rollback при системных отказах и reboot в этой VM-приёмке не проверялись (unavailable).
+Unit tests не заменяют эти native сценарии. UID/group и конфигурационные backups
+после удаления сохраняются; автоматического crash recovery нет. CLI пока выводит
+версию 0.3.0; установленная реализация идентифицирована по указанному commit.
+
+В этой сессии агент изменил только PROGRESS.md, append-only. Код, архитектура
+и production не изменены; агент проверки и команды на VM не запускал.
+Следующий шаг — отдельное задание на следующий функциональный блок
+(MariaDB, Redis, Git/deployment, SSL, Queue/Scheduler); автоматически не начинать.
