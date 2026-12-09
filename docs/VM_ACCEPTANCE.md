@@ -37,12 +37,14 @@ limactl copy "$STAGE/source.bundle" "$STAGE/installer.tar" "$STAGE/COMMIT" \
 )
 ```
 
-**VM, обычный администратор.** Открыть одну Bash-сессию и выполнять последующие
-блоки в ней: переменные используются дальше. `set -e` останавливает сессию при
-ошибке; если это случилось, не повторять создающие команды вслепую.
+**VM, обычный администратор.** Каждый блок ниже выполняется в отдельной subshell
+с `set -Eeuo pipefail`, без запуска вложенного интерактивного `bash`. Копировать
+блок целиком, дождаться результата. При первой ошибке остановиться: не выполнять
+следующие блоки, не повторять создание ресурсов. После частичного выполнения
+нужна диагностика текущего состояния, а не повтор всего сценария.
 
 ```bash
-bash
+(
 set -Eeuo pipefail
 umask 077
 cd /tmp
@@ -61,6 +63,7 @@ done
 sudo bash /root/site-manager-installer/install.sh "$SHA"
 test "$(cat /opt/site-manager/current/INSTALL_COMMIT)" = "$SHA"
 site deploy --help >/dev/null
+)
 ```
 
 ## 2. Пакеты и два Redis instances
@@ -72,6 +75,11 @@ Default Redis admin без пароля разрешён **только для �
 оба порта слушают исключительно loopback. Это не production-рецепт аутентификации.
 
 ```bash
+(
+set -Eeuo pipefail
+umask 077
+cd /tmp
+sudo -v
 if getent passwd git >/dev/null; then echo "Existing git user: stop" >&2; exit 1; fi
 sudo test ! -e /etc/redis/cache.conf
 sudo test ! -e /etc/redis/redis-persistent.conf
@@ -89,8 +97,8 @@ sudo cp -a /etc/redis/redis.conf /etc/redis/redis.conf.before-sm-acceptance
 sudo install -d -o redis -g redis -m 750 /etc/redis/sm-acceptance /var/lib/redis-persistent
 printf 'user default on nopass ~* &* +@all\n' | sudo tee /etc/redis/sm-acceptance/cache.acl >/dev/null
 printf 'user default on nopass ~* &* +@all\n' | sudo tee /etc/redis/sm-acceptance/persistent.acl >/dev/null
-sudo chown redis:redis /etc/redis/sm-acceptance/*.acl
-sudo chmod 600 /etc/redis/sm-acceptance/*.acl
+sudo chown redis:redis /etc/redis/sm-acceptance/cache.acl /etc/redis/sm-acceptance/persistent.acl
+sudo chmod 600 /etc/redis/sm-acceptance/cache.acl /etc/redis/sm-acceptance/persistent.acl
 sudo tee /etc/redis/cache.conf >/dev/null <<'CONF'
 bind 127.0.0.1
 port 6379
@@ -119,6 +127,13 @@ aclfile /etc/redis/sm-acceptance/persistent.acl
 CONF
 sudo chown root:redis /etc/redis/cache.conf /etc/redis/redis-persistent.conf
 sudo chmod 640 /etc/redis/cache.conf /etc/redis/redis-persistent.conf
+# Штатный template разрешает /var/lib/redis, но не отдельный persistent dir.
+sudo install -d -o root -g root -m 755 /etc/systemd/system/redis-server@persistent.service.d
+sudo test ! -e /etc/systemd/system/redis-server@persistent.service.d/site-manager-acceptance.conf
+printf '[Service]\nReadWritePaths=/var/lib/redis-persistent\n' |
+  sudo tee /etc/systemd/system/redis-server@persistent.service.d/site-manager-acceptance.conf >/dev/null
+sudo chmod 644 /etc/systemd/system/redis-server@persistent.service.d/site-manager-acceptance.conf
+sudo systemctl daemon-reload
 sudo systemctl enable --now redis-server redis-server@persistent
 sudo systemctl restart php8.4-fpm
 for port in 6379 6380; do
@@ -127,6 +142,7 @@ for port in 6379 6380; do
   redis-cli -p "$port" CONFIG GET bind maxmemory maxmemory-policy appendonly
  done
 sudo ss -lntp '( sport = :3306 or sport = :6379 or sport = :6380 )'
+)
 ```
 
 Убедиться: MariaDB и Redis не слушают внешние интерфейсы; Redis показывает
@@ -142,6 +158,15 @@ job и scheduled callback записывают свой UID в storage. Корн
 в отдельном тестовом репозитории VM, не в репозитории Site Manager.
 
 ```bash
+(
+set -Eeuo pipefail
+umask 077
+cd /tmp
+sudo -v
+site deploy --help >/dev/null
+for port in 6379 6380; do
+  test "$(redis-cli -p "$port" ping)" = PONG
+done
 D=app-acceptance.test
 SRC=/var/www/$D
 RUNTIME=/var/lib/sites/$D
@@ -179,13 +204,16 @@ sudo -u web git -C "$SEED" add .
 sudo -u web git -C "$SEED" -c user.name='VM Acceptance' -c user.email='acceptance@localhost' commit -m 'Laravel acceptance fixture'
 sudo useradd --system --create-home --home-dir /var/lib/sm-acceptance-git --shell /usr/bin/git-shell git
 sudo -u git git init --bare -b main /var/lib/sm-acceptance-git/repo.git
-sudo -u web chmod -R a+rX "$SEED/.git"
-sudo -u git git -C /var/lib/sm-acceptance-git/repo.git fetch "$SEED" main:main
+BUNDLE=$(mktemp /tmp/sm-fixture.XXXXXX)
+chmod 644 "$BUNDLE"
+sudo -u web git -C "$SEED" bundle create - main > "$BUNDLE"
+sudo -u git git -C /var/lib/sm-acceptance-git/repo.git fetch "$BUNDLE" main:main
+rm "$BUNDLE"
 site create "$D" --driver=laravel --php=8.4 --no-interaction
 site git setup "$D" --repository=git@127.0.0.1:repo.git --branch=main
 PUB=/var/www/web/.ssh/site-manager-$U/id_ed25519.pub
 sudo install -d -o git -g git -m 700 /var/lib/sm-acceptance-git/.ssh
-{ printf 'restrict,command="git-upload-pack /var/lib/sm-acceptance-git/repo.git" '; sudo cat "$PUB"; } |
+{ printf "restrict,command=\"git-upload-pack '/var/lib/sm-acceptance-git/repo.git'\" "; sudo cat "$PUB"; } |
   sudo tee /var/lib/sm-acceptance-git/.ssh/authorized_keys >/dev/null
 sudo chown git:git /var/lib/sm-acceptance-git/.ssh/authorized_keys
 sudo chmod 600 /var/lib/sm-acceptance-git/.ssh/authorized_keys
@@ -206,6 +234,7 @@ site deploy "$D" --health-path=/up --confirm="$D"
 site env check "$D" --json
 HTTP=$(curl --noproxy '*' -sS -o /dev/null -w '%{http_code}' --resolve "$D:80:127.0.0.1" "http://$D/up")
 test "$HTTP" = 200
+)
 ```
 
 ## 4. БД, Redis и изоляция
@@ -216,6 +245,20 @@ test "$HTTP" = 200
 исполняется: проверяется через штатный ACL DRYRUN.
 
 ```bash
+(
+set -Eeuo pipefail
+umask 077
+cd /tmp
+sudo -v
+D=app-acceptance.test
+SRC=/var/www/$D
+RUNTIME=/var/lib/sites/$D
+U=sm_$(printf %s "$D" | sha256sum | cut -c1-24)
+SEED=/var/tmp/sm-laravel-source
+site deploy --help >/dev/null
+for port in 6379 6380; do
+  test "$(redis-cli -p "$port" ping)" = PONG
+done
 SQL=$(mktemp /tmp/sm-import.XXXXXX)
 printf "CREATE TABLE sm_acceptance (id INT PRIMARY KEY, value VARCHAR(16)); INSERT INTO sm_acceptance VALUES (1,'roundtrip');\n" > "$SQL"
 setfacl -m "u:$U:r--" "$SQL"
@@ -230,8 +273,7 @@ site db import "$D" "$SQL" --confirm="$D"
 rm "$SQL"
 site db info "$D" --json
 site redis info "$D" --json
-sudo -u "$U" /usr/bin/php8.4 /dev/stdin "$SRC" "$U" <<'PHP'
-<?php
+sudo -u "$U" /usr/bin/php8.4 -r "$(cat <<'PHP'
 try {
     chdir($argv[1]);
     require 'vendor/autoload.php';
@@ -258,6 +300,7 @@ try {
     echo "PASS: DB roundtrip; Redis login, own keys and foreign-key/channel denial\n";
 } catch (Throwable) { fwrite(STDERR, "FAIL: DB/Redis probe (details withheld)\n"); exit(1); }
 PHP
+)" "$SRC" "$U"
 for port in 6379 6380; do
   for command in FLUSHDB FLUSHALL; do
     result=$(redis-cli -p "$port" ACL DRYRUN "$U" "$command")
@@ -274,6 +317,7 @@ for port in 6379 6380; do
 done
 site enable "$D"
 site env check "$D"
+)
 ```
 
 ## 5. Queue, Scheduler и повторный deploy
@@ -283,10 +327,23 @@ site env check "$D"
 создавать маркеры или подменять результат нельзя.
 
 ```bash
+(
+set -Eeuo pipefail
+umask 077
+cd /tmp
+sudo -v
+D=app-acceptance.test
+SRC=/var/www/$D
+RUNTIME=/var/lib/sites/$D
+U=sm_$(printf %s "$D" | sha256sum | cut -c1-24)
+SEED=/var/tmp/sm-laravel-source
+site deploy --help >/dev/null
+for port in 6379 6380; do
+  test "$(redis-cli -p "$port" ping)" = PONG
+done
 site queue enable "$D"
 site scheduler enable "$D"
-sudo -u "$U" /usr/bin/php8.4 /dev/stdin "$SRC" <<'PHP'
-<?php
+sudo -u "$U" /usr/bin/php8.4 -r "$(cat <<'PHP'
 try {
     chdir($argv[1]);
     require 'vendor/autoload.php';
@@ -295,6 +352,7 @@ try {
     $app->make(Illuminate\Contracts\Bus\Dispatcher::class)->dispatch(new App\Jobs\AcceptanceProbe());
 } catch (Throwable) { fwrite(STDERR, "FAIL: queue dispatch\n"); exit(1); }
 PHP
+)" "$SRC"
 for n in $(seq 1 45); do
   if sudo -u "$U" test -f "$SRC/storage/app/acceptance-queue" &&
      sudo -u "$U" test -f "$SRC/storage/app/acceptance-scheduler"; then break; fi
@@ -311,8 +369,11 @@ site queue restart "$D"
 sudo -u web touch "$SEED/public/acceptance-revision.txt"
 sudo -u web git -C "$SEED" add public/acceptance-revision.txt
 sudo -u web git -C "$SEED" -c user.name='VM Acceptance' -c user.email='acceptance@localhost' commit -m 'Acceptance fast-forward'
-sudo -u web chmod -R a+rX "$SEED/.git"
-sudo -u git git -C /var/lib/sm-acceptance-git/repo.git fetch "$SEED" main:main
+BUNDLE=$(mktemp /tmp/sm-fixture.XXXXXX)
+chmod 644 "$BUNDLE"
+sudo -u web git -C "$SEED" bundle create - main > "$BUNDLE"
+sudo -u git git -C /var/lib/sm-acceptance-git/repo.git fetch "$BUNDLE" main:main
+rm "$BUNDLE"
 site deploy "$D" --health-path=/up --confirm="$D"
 sudo -u web test -f "$SRC/public/acceptance-revision.txt"
 site env check "$D"
@@ -327,6 +388,7 @@ sudo -u "$U" test -w "$SRC/storage"
 sudo -u "$U" test -w "$SRC/bootstrap/cache"
 sudo -u www-data test ! -r "$SRC/.env"
 test "$(sudo stat -c %U "$SRC/vendor/autoload.php")" = web
+)
 ```
 
 ## 6. Секреты и результат
@@ -340,6 +402,20 @@ test "$(sudo stat -c %U "$SRC/vendor/autoload.php")" = web
 владение артефактами проверяются выше.
 
 ```bash
+(
+set -Eeuo pipefail
+umask 077
+cd /tmp
+sudo -v
+D=app-acceptance.test
+SRC=/var/www/$D
+RUNTIME=/var/lib/sites/$D
+U=sm_$(printf %s "$D" | sha256sum | cut -c1-24)
+SEED=/var/tmp/sm-laravel-source
+site deploy --help >/dev/null
+for port in 6379 6380; do
+  test "$(redis-cli -p "$port" ping)" = PONG
+done
 REPORT=$(mktemp -d /tmp/sm-acceptance-report.XXXXXX)
 site db info "$D" --json > "$REPORT/db.json"
 site redis info "$D" --json > "$REPORT/redis.json"
@@ -377,10 +453,12 @@ for path in pathlib.Path('/proc').glob('[0-9]*/cmdline'):
 print('PASS: protected secrets; no literal secrets in inspected Git/registry/logs/argv')
 PY
 sudo test ! -e /var/lib/site-manager/sites.pending
-printf '%s\n' 'SITE_MANAGER_BLOCK2_FUNCTIONAL_ACCEPTANCE=PASS'
+printf '%s\n' 'Secret inspection completed; assess all acceptance sections before declaring PASS.'
+)
 ```
 
-PASS печатать только после успешного выполнения всех блоков. Логи при ошибке
+Общий PASS не печатается автоматически: подтвердить его только по успешным
+результатам разделов 1–6. Последний успешный раздел не отменяет предыдущие ошибки. Логи при ошибке
 передавать после проверки на секреты. Пока не объявлять production acceptance:
 публичный DNS, реальный Let's Encrypt/renewal и внешний read-only deploy key
 проверяются на первом production-сайте. Блок 3 не начинать.
@@ -392,6 +470,16 @@ PASS печатать только после успешного выполне�
 диагностики. Root-only backups, deploy key и runtime UID сохраняются штатно.
 
 ```bash
+(
+set -Eeuo pipefail
+umask 077
+cd /tmp
+sudo -v
+D=app-acceptance.test
+SRC=/var/www/$D
+RUNTIME=/var/lib/sites/$D
+U=sm_$(printf %s "$D" | sha256sum | cut -c1-24)
+SEED=/var/tmp/sm-laravel-source
 test "$D" = app-acceptance.test
 site queue disable "$D"
 site scheduler disable "$D"
@@ -401,4 +489,5 @@ site redis remove "$D" --confirm="$D"
 site db remove "$D" --confirm="$D"
 site remove "$D" --purge --confirm="$D"
 site list
+)
 ```

@@ -176,7 +176,11 @@ Root-only backups, private deploy key и metadata после удаления с
    и тестовый сайт с явными подтверждениями. Production не использовать.
 
 Разработчик подтвердил `make verify PHP_VERSION=8.4` — 6/6 PASS для блока 2.
-Native acceptance блока 2 пока unavailable; агент команды приёмки не запускал.
+Функциональная VM-приёмка блока 2 завершена по результатам разработчика:
+Laravel/PHP 8.4, DB/Redis, локальный Git, HTTP, Queue/Scheduler, повторный deploy
+и поиск literal secrets — PASS. Границы проверки и следующий шаг зафиксированы
+в PROGRESS.md; публичный DNS/HTTPS, renewal и внешний deploy key проверяются
+на первом production-сайте. Агент команды приёмки не запускал.
 
 Протоколы сверены по первичным источникам: [MariaDB client binary mode](https://mariadb.com/docs/server/clients-and-utilities/mariadb-client/mariadb-command-line-client),
 [Redis ACL](https://redis.io/docs/latest/management/security/acl/),

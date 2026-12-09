@@ -641,3 +641,94 @@ secrets в registry/tracked files/logs/argv. Никаких внешних Git c
 После PASS — подготовка первого production deployment; публичный DNS, реальный
 Let's Encrypt/renewal и внешний read-only deploy key проверяются там отдельно.
 Блок 3 не начинать.
+
+## Блок 2 — VM acceptance остановлена (2026-12-09)
+
+По предоставленному логу native acceptance FAIL: установленный CLI не имеет
+команд блока 2; Redis 6380 недоступен. MariaDB и Redis 6379 запущены, fixture
+Laravel создан, локальный Git fetch остановлен dubious ownership. Тестовый сайт
+затем удалён. Напечатанный финальный PASS недействителен: выполнение продолжалось
+после ошибок. Точная причина отказа Redis требует journal и unit configuration.
+Исправлены ошибки инструкции VM_ACCEPTANCE.md: явные ACL filenames вместо glob
+из непривилегированного shell, передача локального Git через bundle вместо доступа
+к чужому working copy, PHP probes через -r вместо повторного открытия /dev/stdin.
+Блоки изолированы subshell с errexit, общая автоматическая печать PASS убрана.
+Site Manager code не изменён; команды/проверки агентом не запускались. Следующий
+шаг — подтвердить commit установленной release/переданного bundle и получить
+journal Redis persistent; затем продолжить с сохранёнными ресурсами. Production
+и блок 3 не начинать.
+
+## VM: блок 2 установлен, причина отказа Redis определена (2026-12-09)
+
+Разработчик подтвердил BLOCK2_INSTALL=PASS. По journal Redis persistent не мог
+создать AOF: ProtectSystem=strict штатного unit разрешает /var/lib/redis, но
+конфигурация использует /var/lib/redis-persistent. В инструкции добавлен узкий
+ReadWritePaths drop-in для этого каталога без отключения sandbox. Persistent ACL
+оказался root-owned; для ACL SAVE требуется redis owner (явные имена файлов).
+Команды исправления выполняет разработчик; Redis/native acceptance PASS ещё нет.
+
+## VM: Redis PASS, исправление локального Git forced command (2026-12-09)
+
+Разработчик подтвердил REDIS_INSTANCES=PASS: persistent 6380 AOF everysec,
+noeviction. Создан app-acceptance2.test, git setup завершён. Git pull остановлен
+с recovery_required; ls-remote тем же ключом показывает fatal: bad argument.
+Причина инструкции: git-shell требует quoted path в forced git-upload-pack.
+Исправлено quoting в VM_ACCEPTANCE.md. Working copy: unborn master, bare main
+существует (d46db1c). Pending marker не удалять без проверки operation/domain
+и отсутствия checkout/изменений; после исправления доступа сохранить marker
+в backup и повторить pull. Native acceptance блока 2 ещё не завершена.
+
+## Блок 2 — функциональная приёмка завершена (2026-12-09)
+
+По результатам разработчика блок Application Deployment принят на существующей
+Lima VM site-manager-test (Debian 13, PHP 8.4). Проверенная release Site Manager:
+fc0f34ebcc653e47ca1cbdc097936d313d3c0995; `make verify PHP_VERSION=8.4` — 6/6 PASS.
+Тестовый Laravel 12: app-acceptance2.test, локальный Git через SSH VM. Подтверждены:
+
+- LOCAL_GIT_PULL=PASS, LARAVEL_DEPLOY_HTTP=PASS: checkout, env, Composer/migrations/
+  caches, подключения MariaDB и обоих Redis, HTTP /up=200.
+- DB_REDIS_ACCEPTANCE=PASS: SQL import/export roundtrip, Redis credentials,
+  отказ чужих keys/channels, запрет FLUSH через ACL DRYRUN, clear своего prefix.
+- QUEUE_SCHEDULER_ACCEPTANCE=PASS: реальные job и timer, UID-маркеры runtime user.
+- REDEPLOY_ACTIVE_SERVICES=PASS: новый commit, fast-forward и HTTP revision,
+  сохранение APP_KEY, работа queue/scheduler после deploy, повторные UID-маркеры.
+- SECRET_INSPECTION=PASS и FINAL_ACCEPTANCE_CHECKS=PASS: права secret files,
+  отсутствие literal известных секретов в проверенных tracked files, registry,
+  CLI output, логах/journal и текущих argv; отсутствие sites.pending.
+
+Пределы приёмки: поиск literal secrets не доказывает отсутствие закодированных
+утечек; UID завершившихся коротких процессов не восстанавливался. PHP 8.5,
+frontend build, rotations и дополнительные failure scenarios не подтверждены
+этой VM-приёмкой. Публичный DNS, реальный Let's Encrypt/renewal и внешний
+read-only deploy key остаются проверками первого production deployment.
+Тестовый app-acceptance2.test и фоновые службы после проверки оставлены на VM;
+последующее удаление пока не подтверждено. Все команды выполнял разработчик;
+агент не запускал проверки/SSH/sudo/commit/push. Production не изменён.
+
+Следующий этап — только первый production deployment, блок 3 не начинать:
+1. Получить домен/IP, SSH repository/branch, PHP version, healthcheck, необходимость
+   frontend build; уточнить новый сайт или перенос, наличие БД/uploads/APP_KEY.
+2. Подготовить конкретный runbook по APPLICATION_DEPLOYMENT.md и штатному installer
+   для принятой release. Сначала read-only inventory production: версии, свободное
+   место, текущая установка CLI, конфликты путей/домена, DB/Redis ACL и службы,
+   Certbot timer, DNS A/AAAA и доступность HTTP/HTTPS. Профиль SERVER.md не является
+   результатом актуального обследования; существующий sandbox.test не пересоздавать.
+3. До изменений сохранить текущие конфигурации/CLI, при переносе — данные и
+   исходный APP_KEY; определить ручной возврат, поскольку flat deploy и миграции
+   не имеют автоматического rollback. Не менять существующие Redis profiles
+   по VM-рецепту и не переносить её admin nopass в production.
+4. Подготовить verified SSH host key и внешний read-only deploy key, Laravel
+   Redis mapping и env без передачи секретов в чат; выполнить HTTP deployment,
+   затем DNS/SSL, проверить HTTPS и штатное renewal (--dry-run Certbot), включить
+   queue/scheduler и повторить health/UID/secret checks. При переносе отдельно
+   согласовать переключение трафика и остановку старых consumers.
+
+До получения параметров первого сайта production-команды не выполняются.
+
+## Исправление форматирования Inspector (2026-12-10)
+
+По логу разработчика 20261210-002132-oJUzta: PHPUnit, PHPStan, Python helper,
+Python installer и Shell syntax — PASS; PHP-CS-Fixer — FAIL. В Inspector.php
+заменены табы на пробелы в блоке privileged configuration validation согласно
+diff линтера. Текст диагностики и поведение сохранены. Проверки агентом не
+запускались; следующий шаг — `make verify PHP_VERSION=8.4` у разработчика.

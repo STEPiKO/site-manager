@@ -45,7 +45,7 @@ final readonly class Inspector
         }
         if ($topic === 'info') {
             $os = $this->files->read('/etc/os-release') ?? $this->files->read('/usr/lib/os-release');
-            return new InspectionResult($os === null ? 'unavailable' : 'available', ['os_release' => $os,'cli_version' => PHP_VERSION, 'hostname' => $this->processes->run(['hostname']), 'kernel' => $this->processes->run(['uname','-r']), 'architecture' => $this->processes->run(['uname','-m']), 'uptime' => $this->files->read('/proc/uptime'), 'composer' => $this->processes->run(['/usr/bin/php8.4','/usr/local/bin/composer','--version','--no-ansi']), 'site_manager_version' => '0.3.0']);
+            return new InspectionResult($os === null ? 'unavailable' : 'available', ['os_release' => $os,'cli_version' => PHP_VERSION, 'hostname' => $this->processes->run(['hostname']), 'kernel' => $this->processes->run(['uname','-r']), 'architecture' => $this->processes->run(['uname','-m']), 'uptime' => $this->files->read('/proc/uptime'), 'composer' => $this->processes->run(['/usr/bin/php8.4','/usr/local/bin/composer','--version','--no-ansi']), 'site_manager_version' => '0.4.0']);
         }
         if ($topic === 'status') {
             $memory = $this->files->read('/proc/meminfo');
@@ -125,7 +125,11 @@ final readonly class Inspector
             if (is_array($disk) && $disk['total_bytes'] > 0 && $disk['available_bytes'] / $disk['total_bytes'] < 0.1) {
                 $diagnostics[] = ['check' => 'available disk','status' => 'WARN','detail' => 'below 10%'];
             }
-            $diagnostics[] = ['check' => 'privileged configuration validation','status' => 'SKIP','detail' => 'configtest disabled pending separate trust policy for configuration-dependent execution'];
+            $diagnostics[] = [
+                'check' => 'privileged configuration validation',
+                'status' => 'SKIP',
+                'detail' => 'Configuration validation is performed during site management operations',
+            ];
             foreach ([new Privilege\PrivilegeRequest('helper.healthcheck')] as $request) {
                 $response = $this->privileges?->request($request) ?? new Privilege\PrivilegeResponse('unavailable');
                 $diagnostics[] = ['check' => $request->operation.($request->phpVersion === null ? '' : ' '.$request->phpVersion),'status' => match($response->status) {
