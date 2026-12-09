@@ -194,7 +194,15 @@ final class ResultRenderer
     private function provisioning(InspectionResult $result, OutputInterface $output): void
     {
         $data = $result->data;
-        $output->writeln('Read-only plan. Execution is not implemented. No changes were made.');
+        if (($data['mode'] ?? 'plan') === 'execution') {
+            $output->writeln('Execution result: '.OutputFormatter::escape($data['execution']['status'] ?? 'unavailable'));
+            $output->writeln('Operation: '.OutputFormatter::escape($data['execution']['operation_id'] ?? 'unknown; inspect helper audit'));
+        } else {
+            $output->writeln('Read-only plan. Privileged execution is disabled. No changes were made.');
+        }
+        if (($data['execution']['status'] ?? null) === 'blocked') {
+            $output->writeln('Execution: BLOCKED (security gate or plan preconditions).');
+        }
         if ($data['errors'] !== []) {
             $this->section($output, 'Errors');
             $this->table($output, ['Code','Message'], array_map(static fn (array $error): array => [$error['code'],$error['message']], array_values($data['errors'])));
@@ -257,7 +265,7 @@ final class ResultRenderer
         }
         $warnings = array_values(array_unique($data['warnings']));
         // Эта гарантия уже явно показана в начале вывода; JSON сохраняет исходный список.
-        $warnings = array_values(array_filter($warnings, static fn (string $warning): bool => $warning !== 'Read-only proposal; no executor and no resource is created.'));
+        $warnings = array_values(array_filter($warnings, static fn (string $warning): bool => $warning !== 'Read-only proposal; privileged execution is disabled and no resource is created.'));
         if ($warnings !== []) {
             $this->section($output, 'Warnings');
             foreach ($warnings as $warning) {

@@ -5,6 +5,8 @@
 /.env
 /.env.local
 /storage/
+# Подробные логи ручного make verify (также покрываются /storage/).
+/storage/test-logs/
 /coverage/
 /build/
 .DS_Store

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace SiteManager\Console;
 
 use SiteManager\Application\{DomainName,InspectionResult,Inspector};
-use SiteManager\Application\Provisioning\{DriverRegistry,SiteParameters,SitePlanner};
+use SiteManager\Application\Provisioning\{BlockedSiteExecutor,DriverRegistry,ExecutionResult,SiteExecutor,SiteParameters,SitePlanner};
 use SiteManager\Presentation\ResultRenderer;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Completion\{CompletionInput,CompletionSuggestions};
@@ -20,23 +20,26 @@ final class SiteCreateCommand extends Command
         private readonly Inspector $inventory,
         private readonly ResultRenderer $renderer = new ResultRenderer(),
         private readonly DriverRegistry $drivers = new DriverRegistry(),
+        private readonly SiteExecutor $executor = new BlockedSiteExecutor(),
     ) {
         parent::__construct('create');
     }
 
     protected function configure(): void
     {
-        $this->setDescription('Build a read-only site provisioning plan (execution is not implemented)')
+        $this->setDescription('Build a site provisioning plan (privileged execution is security-gated)')
             ->addArgument('domain', InputArgument::OPTIONAL, 'Domain in Unicode or Punycode')
             ->addOption('driver', null, InputOption::VALUE_REQUIRED, 'Application driver: laravel, php or static')
             ->addOption('php', null, InputOption::VALUE_REQUIRED, 'PHP version; installed inventory supplies interactive choices')
             ->addOption('document-root', null, InputOption::VALUE_REQUIRED, 'Relative public subdirectory (default: public; Laravel: public only)')
-            ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Explicit planning intent; this command is read-only even without this flag')
+            ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Plan only; never execute site mutations')
             ->addOption('json', null, InputOption::VALUE_NONE, 'Output JSON only; never prompt')
             ->setHelp(<<<'HELP'
-Execution is not implemented. No files, users, configuration or registry entries are created.
-Managed preflight runs locally without sudo. Mandatory UNKNOWN checks block readiness.
-Profile/baseline checks do not authorize writes; stage 4.3.5 approval is required.
+Privileged execution requires independently approved and installed helper authority.
+Approvals are currently closed. --dry-run never creates site resources.
+Preflight uses the installed fixed helper with sudo -n, or local read-only fallback when absent. Mandatory UNKNOWN checks block readiness.
+Architecture approval permits development only. ICU, configtest/reload and execution
+activation approvals remain mandatory; profile/baseline checks do not authorize writes.
 
 Examples:
   site create
@@ -49,7 +52,7 @@ requested only in an interactive terminal. --json, --quiet, --no-interaction and
 non-TTY input never prompt. Static rejects --php. Explicit supported PHP versions
 are checked by the planner; inaccessible or missing runtimes block readiness.
 READY describes preconditions only, never executed changes. Exit codes:
-0 ready, 1 blocked/operational failure, 2 invalid input.
+0 ready dry-run/completed execution, 1 blocked/execution gate/operational failure, 2 invalid input.
 HELP);
     }
 
@@ -132,14 +135,33 @@ HELP);
         } catch (\Throwable) {
             return $this->failure($input, $output, 'unavailable', 'input_unavailable', 'Input or runtime requirements are unavailable.', Command::FAILURE);
         }
+        $attempted = false;
         try {
             $plan = $this->planner->plan($site);
             $status = $plan->isReady() ? 'ready' : 'blocked';
             $data = array_replace($this->baseData($input), $plan->toArray());
+            if (!$input->getOption('dry-run')) {
+                $data['execution'] = ['status' => 'blocked', 'reason' => 'plan_blocked', 'operation_id' => null];
+                if ($plan->isReady()) {
+                    try {
+                        $attempted = true;
+                        $execution = $this->executor->execute($site);
+                    } catch (\Throwable) {
+                        $execution = new ExecutionResult('execution_outcome_unknown', 'unavailable');
+                    }
+                    $data['execution'] = $execution->toArray();
+                    $data['execution_supported'] = $execution->supported;
+                    if ($execution->status !== 'blocked' || $execution->operationId !== null) {
+                        $data['read_only'] = false;
+                        $data['mode'] = 'execution';
+                    }
+                }
+                $status = $data['execution']['status'];
+            }
             $this->renderer->render(new InspectionResult($status, $data), $input, $output, 'create');
-            return $plan->isReady() ? Command::SUCCESS : Command::FAILURE;
+            return in_array($status, ['ready','completed'], true) ? Command::SUCCESS : Command::FAILURE;
         } catch (\Throwable) {
-            return $this->failure($input, $output, 'unavailable', 'planning_failed', 'Unable to obtain a provisioning plan. No changes were made.', Command::FAILURE);
+            return $this->failure($input, $output, 'unavailable', $attempted ? 'execution_outcome_unknown' : 'planning_failed', $attempted ? 'Unable to report the operation. Inspect the journal before retrying.' : 'Unable to obtain a provisioning plan. No changes were made.', Command::FAILURE);
         }
     }
 
@@ -204,7 +226,7 @@ HELP);
             'dry_run_requested' => (bool)$input->getOption('dry-run'), 'readiness' => null,
             'site' => null, 'infrastructure' => null, 'operations' => [], 'preconditions' => [],
             'conflicts' => [], 'unknown' => [], 'warnings' => [], 'errors' => [], 'preflight' => null,
-            'preflight_categories' => ['mandatory' => [],'administrative' => [],'diagnostic' => []]];
+            'preflight_categories' => ['mandatory' => [],'administrative' => [],'diagnostic' => []], 'execution' => null];
     }
 
     private function failure(InputInterface $input, OutputInterface $output, string $status, string $code, string $message, int $exitCode): int

@@ -84,3 +84,25 @@ Managed Profile & Preflight **завершён** в согласованных o
 Targeted Security Review: **READY**, blocking findings=0. Независимые PHP/Linux tests unavailable — не обозначаются как PASS. Предыдущие записи об ожидании integration/review 4.3.4 сохраняются как исторические.
 
 **Текущий этап — 4.3.5.** IDN/configtest/execution gates остаются закрытыми; завершение 4.3.4 не разрешает privileged execution. Для будущего executor обязателен контролируемый baseline update после собственных изменений: под общим lock, с повторной проверкой исходного baseline, журналом принадлежности изменений и успешной validation; обновлять только подтверждённые dependencies собственной операции. Baseline и инфраструктура должны иметь согласованный recovery/rollback. Автоматическое принятие стороннего drift запрещено; незавершённый update блокирует последующие изменения до восстановления. Глобальный roadmap не меняется.
+
+## 4.3.5 закрыт — архитектурный допуск; 4.4 начат
+
+На baseline `6aad949` получен пользовательский итог Security Review: **READY TO IMPLEMENT EXECUTOR**. 4.3.5 завершён как архитектурный допуск к разработке 4.4, **не допуск к privileged/production execution**. Исторические записи, связывающие разработку executor с завершением его реализации, больше не являются текущим blocker. Глобальный roadmap v0.1.0–v1.0.0 и scope следующих релизов неизменны.
+
+Обязательные execution gates сохранены: amd64 ICU ABI/parity + отдельное privileged binding trust approval; утверждение fixed configtest/reload binary/module/ini/unit closure; independently installed trusted helper/templates; реальный authoritative preflight под lock без mandatory UNKNOWN/conflicts; production mutation adapters, durable journal и проверенное VM failure/recovery/baseline update. Root-доступ и baseline snapshot не заменяют эти условия.
+
+4.4: реализована первая, разрешённая часть — Infrastructure Executor с test adapters, failure injection, фиксированными templates и closed CLI execution gate. Системные user/group/directories/ACL/config/registry изменения моделируются в памяти; v1 dispatch неизменен. Реальные adapters/activation и VM mutation/reboot recovery ещё не завершены. Точный contract и non-root smoke: `tests/executor/README.md`. Это не объявление всего 4.4 завершённым и не открытие новых этапов.
+
+## 4.4 — durable system adapters подготовлены, проверка ожидается
+
+Добавлены реальные filesystem/local account/process adapters, fsync journal/state/backup, rollback freeze/reload ordering и контролируемый baseline CAS/restore. Gate и privileged dispatch не открыты; existing offline preflight остаётся BLOCKED. Не объявляется завершение 4.4 или production readiness.
+
+Следующий шаг: разработчик запускает `make verify PHP_VERSION=8.4`, затем non-root disposable Debian VM сценарий `tests/executor/debian-vm.sh` и targeted review. Native root mutation/crash/reboot matrix приведена в tests/executor/DEBIAN_VM.md и допускается только после обязательных approvals/отдельного reviewed activation change. Остаются amd64 ICU trust approval, authoritative admission, binary/module/ini/unit/account-tool closure, loaded-state proof и независимая trusted installation. Новые parsers/observers, inventory и milestones не добавляются.
+
+## 4.4 — реализация интегрирована; approval и native verification ожидаются
+
+По сообщению разработчика, system-adapter/durable-journal состояние прошло ручной `make verify`: **6/6 PASS, 15 s**. Это результат предыдущего состояния, не новой интеграции.
+
+Связаны authoritative preflight, реальные adapters, ограниченный v2 dispatch и PHP CLI; подготовлены reviewed-authority manifest/pins, gated ICU binding и configtest/reload authority. Конечный Debian VM сценарий включает первый IDN Laravel-сайт, второй PHP-сайт, baseline evolution, deterministic rollback/recovery и общий lock. Parsers/observers не расширены новыми grammars или inventory; существующая нормализация получила gated IDNA callback.
+
+Реализация передана на проверку разработчику: `make verify PHP_VERSION=8.4`, затем security review/amd64 trust approval и native VM matrix после независимой trusted installation. Все approval pins None; production execution не разрешено. 4.4 не объявляется production-verified или полностью закрытым до этих подтверждений. Глобальный roadmap и следующие MariaDB/Git/SSL этапы неизменны.

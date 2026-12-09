@@ -323,3 +323,127 @@ Targeted Security Review: **READY**, blocking findings=0. Независимые
 **4.3.4 завершён; текущий этап — 4.3.5.** Зафиксировано обязательное требование к будущему executor: контролируемое обновление baseline после собственных подтверждённых изменений под общим lock, с проверкой исходного baseline, operation journal, validation и согласованным recovery/rollback инфраструктуры и baseline. Нельзя включать сторонний drift или автоматически переснимать baseline; незавершённое обновление блокирует новые изменения до восстановления. Реализация executor и открытие privileged gates этим подтверждением не разрешаются.
 
 В этой сессии обновлены только ROADMAP и PROGRESS append-only. Код не менялся, тесты повторно не запускались; SSH/sudo/commit/push не выполнялись.
+
+## 4.3.5 Final Security Approval — завершён как архитектурный допуск
+
+На baseline `6aad949` получен пользовательский итог Security Review: **READY TO IMPLEMENT EXECUTOR**. Это завершение архитектурного gate и разрешение начать 4.4, **не разрешение privileged/production execution**. История предыдущих этапов сохранена; записи об ожидающемся 4.3.5 относятся к их историческому состоянию.
+
+Незакрытые обязательные gates сохранены отдельно: amd64 ICU ABI/parity verification и privileged binding trust approval; утверждение fixed configtest/reload authority с binary/module/ini/unit closure; independently installed trusted helper/templates; реальный authoritative preflight под общим lock, без mandatory UNKNOWN/conflicts; production mutation/durable journal/baseline recovery adapters и их security/VM verification. Root-доступ, profile и snapshot не являются capability на запись. Missing document_root parent пока UNKNOWN; автоматического suppression нет.
+
+## 4.4 Infrastructure Executor — test-adapter implementation
+
+Реализован Python executor orchestration без подключения к privileged dispatch: Parameters validation, независимые fixed paths/identity, полный required evidence set, обязательный lock/preflight/audit и bounded Budget; фиксированный resource plan для Laravel/PHP/Static. Создание system group/user nologin, source/public/runtime/log directories, owner/mode/access/default ACL, Laravel writable subtree, log files, Nginx vhost/enabled symlink, FPM pool/socket configuration и YAML registry с document_root **выполняется только через MemoryAdapter в tests**. Existing sandbox и системные файлы не меняются. Managed FPM параметры переиспользуются; Static без FPM, Laravel только exact index.php. Templates — code-owned functions, пользовательские templates/code не загружаются.
+
+Operation journal моделирует write-ahead intents/receipts, baseline backup, CAS, commit и recovery. Rollback только собственных неизменённых объектов в обратном порядке; сохранение foreign/nonempty/changed resources. Потеря receipt, незавершённый CAS или template digest mismatch — recovery_required, без guessing/recapture; unresolved journal блокирует новую операцию. Validation failure исключает reload; после partial reload recovery требует validation/reload восстановленной конфигурации. Baseline update принимает только точный собственный delta, сторонний drift не усваивается. Audit failure не даёт successful response; committed без finish остаётся unresolved. Disk durability, kernel mutations и реальное reload поведение **не доказаны memory simulation**.
+
+PHP SiteExecutor/ExecutionResult/BlockedSiteExecutor и site create интегрированы через закрытый gate. Dry-run не вызывает executor. Без dry-run — blocked plan или execution gate, exit 1; ready dry-run — exit 0; invalid input — 2. Старые JSON поля/типы сохранены, добавлено execution=null/blocked. По-прежнему read_only=true и execution_supported=false; нет sudo/subprocess mutation transport. Planner явно показывает public directory/ownership/mode. Help и renderer больше не обещают отсутствия всей executor реализации, а объясняют запрет privileged execution.
+
+Проверки в Laradock workspace84, PHP 8.4.28: **make check PHP_VERSION=8.4 PASS — 69 PHP tests / 1111 assertions**, PHPStan/PHP-CS-Fixer PASS. Python: **84 helper tests (включая 19 executor tests) + 13 installer tests PASS, всего 97**. Failure injection покрывает каждый create step, validation/reload/audit errors, lost receipt/journal persistence, baseline CAS uncertainty/drift, deadlines, concurrent requests, rollback retry, crash, plan drift, missing required evidence, сохранение чужих объектов. PHP integration test реально запускает non-root Python simulation и проверяет IDN paths/identity и YAML serialization round-trip для трёх drivers.
+
+Standalone simulation smoke: 3 drivers PASS. Реальный CLI smoke в workspace84 для пример.рф/Static: с --dry-run exit 1, read_only=true, execution_supported=false, execution=null; без флага exit 1 и execution.status=blocked/reason=plan_blocked. Offline readiness не изменён. Точная non-root VM/contract инструкция: `tests/executor/README.md`. Debian VM mutation integration не запускалась.
+
+**4.4 не объявлен полностью завершённым:** следующий конкретный шаг — review orchestration/templates/recovery contract и реализация реальных adapters с descriptor revalidation, durable journal и строго контролируемым baseline delta; включение только после обязательных approvals и disposable VM failure/recovery tests. Baseline, audit и lock in-memory fixtures не подменяют существующие observers или root-owned production mechanisms. Глобальный roadmap неизменен. V1 helper, ICU binding, installer, sudoers, зависимости, Docker и production не менялись; SSH/sudo/commit/push не выполнялись.
+
+## 4.4 — реальные system adapters, durable journal и baseline CAS (gates закрыты)
+
+Продолжена реализация поверх существующей orchestration. Добавлены `provisioning_storage.py`, `provisioning_filesystem.py`, `provisioning_accounts.py`, `provisioning_process.py`, `provisioning_baseline.py`, `provisioning_system.py`. Реализованы descriptor-based exclusive create, ownership/effective/default ACL, bounded durable journal/state/backup с fsync и atomic replacement, fixed local account commands с exact row verification, process-group deadlines/output limits, exact own baseline delta/CAS и inverse recovery. Root-owned state directory — административная prerequisite, автоматически не создаётся.
+
+В executor добавлена journal metadata phase: restrictive root-owned stage → final ACL/ownership детей перед родителями. Rollback замораживает own ancestors, удаляет только подтверждённые совпадающие ресурсы, после снятия configs восстанавливает service configuration **до удаления UID**. Changed/nonempty/foreign objects сохраняются; потерянный receipt, interrupted metadata/delete/CAS, malformed/orphan storage блокирует следующие операции и требует reconciliation. Account backup не записывается целиком поверх live passwd/shadow. Baseline update не принимает сторонний drift.
+
+`SystemAdapter` не имеет entrypoint, не подключён к helper/CLI и безусловно отвергает activation, включая recovery mutations. Нет ENV/profile/CLI bypass. Existing offline observers, v1 allowlist, ICU binding и mandatory UNKNOWN неизменны. Approvals amd64 ICU, configtest/reload/account-tool closure, authoritative admission и trusted deployment остаются открытыми. is-active не считается доказательством загруженной конфигурации. Чувствительные account backups предназначены только root-owned 0600 storage, не logs/Git/output.
+
+Добавлены tests в `test_system_executor.py` и regression cases в `test_executor.py`: durable reopen/CAS, fsync failure до/после publication, unsafe files/symlinks/hardlinks, parent replacement, effective/default ACL, changed/nonempty rollback, exact NSS delta и profile restore/drift, fixed command allowlist, environment/output/deadline limits, closed gate до syscall, interrupted metadata и порядок reload/UID removal. Native file syscalls tests используют TemporaryDirectory и controlled mount fixture; account runner меняет только fixture files. Production filesystem policy не ослаблена.
+
+Подготовлены `tests/executor/debian-vm.sh` и `DEBIAN_VM.md`: текущий non-root scenario и отдельно закрытая native root crash/reboot acceptance matrix без обхода approvals. **Новые тесты, PHPStan, PHP-CS-Fixer, shell syntax и иные автоматические проверки в этой сессии НЕ запускались**, согласно AGENTS.md и прямому заданию. Предыдущие PASS относятся к прежнему состоянию, не к этим изменениям. Разработчику: `make verify PHP_VERSION=8.4`, затем disposable VM smoke и targeted review.
+
+4.4 остаётся незавершённым до проверок/approvals/native integration. Особые блокеры: реальная durability при crash/reboot, account-tool hooks/backups/side effects и process references, loaded-state postconditions, безопасная независимая установка новых modules/templates и authoritative preflight. Нет изменений production/Docker/installer/sudoers, нет SSH/sudo/commit/push. История документации сохранена append-only.
+
+## 4.4 — ручной verify system adapters
+
+По предоставленному результату разработчика: **make verify — 6/6 PASS, 15 s** для состояния system adapters/durable journal предыдущего этапа. Это ручное подтверждение PHPUnit, PHPStan, PHP-CS-Fixer, helper/installer Python tests и shell syntax; новых количеств tests/assertions не предоставлено. Результат не распространяется автоматически на последующие изменения ниже.
+
+## 4.4 — интеграция authoritative preflight, dispatch и CLI
+
+Добавлены provisioning_authority.py, provisioning_icu.py, provisioning_preflight.py и fixed provisioning_dispatch.py. V2 допускает только site.preflight/site.create/site.recover; root-owned source-only bootstrap без __pycache__, bounded input/output/deadline и audit до чтения stdin. V1 healthcheck/allowlist не расширены; audit имеет backward-compatible optional protocol/transaction fields. SystemAdapter связан с существующими observers, authority и Executor; повторный authoritative preflight выполняется под общим lock, snapshot не используется как write capability.
+
+Mandatory UNKNOWN/conflicts сохранены. Missing document_root parent доказывается только через trusted source absence с явным dependency reason; native create всё равно проверяет созданные parent descriptors. Existing alias/Nginx name checks получили optional approved ICU canonicalizer без расширения grammar. Unknown unsupported cases не подавляются. Baseline CAS остаётся ответственным за own managed configs; immutable native authority не включает изменяемые vhost/pool directories, чтобы второй сайт проходил относительно нового baseline без recapture.
+
+ICU binding подготовлен с fixed canonical library path, versioned symbols, ABI layout/flags/runtime checks и IDNA round-trip; ctypes/dlopen только после verified authority. Root-owned authority описывает host/architecture/masters, hashes/native files, membership, exact links и absent preload. Три code-reviewed pins **остаются None**: amd64 ABI/parity/trust approval, configtest/reload/account-tool closure и execution approval не выданы. Manifest не является доказательством происхождения. Никакой runtime flag/profile boolean не обходит gates.
+
+PHP ProcessProvisioningGateway подключён к CliFactory для preflight и execution: fixed sudo -n argv, controlled env, bounded output/timeout, проверка trusted helper/parents до запуска. Отсутствующий helper сохраняет legacy local planning; unavailable установленный helper не обходится fallback. Planner заменяет только точно сопоставленные UNKNOWN при полном authoritative READY и сохраняет conflicts; неподдержанные UNKNOWN блокируют. Preflight schema/types сохранены с добавлением ready как значения; snapshot=null. Execution сообщает completed/rolled_back/recovery_required/unknown outcome; потерянный ответ не выдаётся за «No changes». Dry-run не вызывает executor.
+
+Подготовлены новые PHP/Python tests: strict allowlist/schema/duplicates, closed approval до native loading/mutations, dependent path proof, сохранение conflict/UNKNOWN, manifest drift, second-site dispatch, recovery correlation, unresolved journal, полный main при stalled stdin/audit failure, bounded gateway и безопасный CLI outcome. Подготовлен tests/executor/approved_vm.py для отдельной reviewed root-owned VM installation: реальные adapters, deterministic failure перед reload, terminal recovery и concurrency без monkeypatch approval. tests/executor/DEBIAN_VM.md дополнен конечными шагами независимого размещения, двух сайтов, rollback/concurrency и cleanup через VM snapshot.
+
+**Новые проверки не запускались агентом** по прямому заданию. Следующий шаг разработчика — `make verify PHP_VERSION=8.4`, затем targeted review и обязательные approvals/native VM verification. Нельзя переносить прежний 6/6 PASS на эту интеграцию. 4.4 implementation интегрирован, но native/production readiness не подтверждены: остаются amd64 approval, closure review, independent helper deployment, crash/reboot и service/account-tool verification. Pins закрыты; production/Docker/installer/sudoers не менялись, SSH/sudo/commit/push не выполнялись. История сохранена append-only.
+
+## 4.4 — исправление fixture authoritative preflight после ручного verify
+
+Ручной `make verify PHP_VERSION=8.4`, лог `20261208-233934-RXI6Qc`: PHPUnit, PHPStan, PHP-CS-Fixer, Python installer и shell syntax PASS; Python helper — 109 tests, 1 failure, 10.878 s. Общая длительность 16 s. Положительный тест `test_missing_descendant_has_explicit_dependency_proof` ожидал READY без подготовленного `/run/site-manager`: обязательная проверка `fs.fpm_socket` корректно возвращала `unknown:parent_missing`.
+
+В fixture AuthoritativeTests добавлен parent managed sockets с явным mode 0755 внутри временного дерева. Общие fixtures и production trust policy не изменены. Добавлен отдельный regression test: отсутствие socket parent сохраняет UNKNOWN/BLOCKED даже при доказанной зависимости document root от будущего exclusive source creation. Проверки после исправления агентом не запускались; результат ожидает ручного `make verify PHP_VERSION=8.4`. Privileged execution gates остаются закрытыми.
+
+## 4.4 — результат повторного verify и исправление PHPStan в тесте
+
+Ручной verify `20261208-234215-pwx8ha`: PHPUnit, PHP-CS-Fixer, Python helper (110 tests, 10.909 s), Python installer и shell syntax PASS; PHPStan FAIL, общая длительность 15 s. Предыдущий сбой fixture устранён. PHPStan обнаружил `staticMethod.alreadyNarrowedType` в ProvisioningDispatchTest: assertNull проверял свойство DTO с объявленным типом null. Проверка перенесена на сериализованный JSON: обязательное наличие ключа snapshot и значение null. Типы DTO, JSON-контракт и application code не изменены. После исправления агент проверки не запускал; требуется ручной `make verify PHP_VERSION=8.4`.
+
+## 4.4 — текущая готовность к approvals и Debian VM integration
+
+По актуальному подтверждению пользователя: ручной make verify — **6/6 PASS**, Python helper — **110 tests PASS**; Security Review — **READY для approvals и Debian VM integration**, blocking findings=0. Реализация executor завершена; все approval pins остаются None, production — v0.3.0.
+
+В tests/executor/DEBIAN_VM.md исправлено устаревшее описание dispatch, подготовлены команды одноразового Debian 13 amd64 Docker build для ICU ABI/parity и порядок ICU/configtest/execution approvals и независимой установки helper на disposable VM. Application code не менялся. Агент не запускал проверки/build, не активировал approvals; amd64 результат и native VM integration — unavailable. SSH/sudo/commit/push не выполнялись. Следующий шаг: разработчик запускает подготовленный amd64 build, передаёт evidence на approvals, затем выполняет VM matrix после отдельного reviewed activation change.
+
+## 4.4 — amd64 ICU evidence подтверждён (2026-12-09)
+
+По результатам пользователя, Debian 13 amd64 Docker и native production x86_64: ICU 76.1 / Unicode 16.0, UIDNAInfo size=16/alignment=4, abi_report_matched=true, php_parity=true, 25/25 vectors PASS, trusted_binding=false, exit 0. Native probe использовал системные ICU/glibc; ARM64 ранее PASS. Это закрывает ожидаемый ABI/parity evidence, но не privileged trust approvals.
+
+В DEBIAN_VM.md добавлены evidence и минимальные команды read-only сбора ARM64 VM authority candidates: native dependencies, config/unit/hook paths, provenance и hashes; окончательная closure требует review фактической VM. Следующий шаг — собрать candidate manifest и unavailable для ICU/commands/execution approvals. Все pins None; native executor VM integration unavailable, production v0.3.0. Application code не менялся, проверки/SSH/sudo/commit/push не выполнялись.
+
+## 4.4 — одноразовый authority candidate collector (2026-12-09)
+
+Пользователь подтвердил первичный discovery disposable aarch64 VM: ICU 76.1-4, glibc 2.41-12+deb13u5, libffi 3.4.8-2, Python 3.13, Nginx 1.26.3, PHP-FPM 8.4.28, systemd 257.13; стандартные FragmentPath, пустые DropInPaths, preload отсутствует, ELF dependencies основных binaries разрешены.
+
+Добавлен tests/executor/collect_authority.py: непривилегированный read-only сбор native/module/config/unit/hook candidates, package ownership, stat/ACL/hash/membership/links; отдельные candidate.json, evidence.json и report.json в новом приватном каталоге. Без загрузки native libraries и без исполнения исследуемых binaries; readelf/ldconfig только discovery. Manifest не approved; semantic closure/provenance/drift остаются UNKNOWN, unavailable и превышения limits сохраняются без обрезки. Exit 2 означает необходимость review, не провал теста. Проверки не запускались; application code/pins неизменны. Следующий шаг — запуск collector на VM и review report, затем уточнение фактической closure.
+
+## 4.4 — реализация Authority Policy v2 (2026-12-09)
+
+По согласованному решению Debian native packages включены в TCB. Authority schema v2 разделяет metadata-only trusted_files и hashed administrative files; сохраняет descriptor ownership/mode/ACL, drift/membership/links/absence, добавляет manifest-aware merged-/usr resolution, loader override и runtime unit override refusal. ICU ABI/IDNA остаётся gated authority. Collector больше не воспроизводит native loader/package closure, выводит administrative candidate и UNKNOWN report. Contract fixture обновлён: package update допускается, administrative drift/untrusted permissions/loader overrides/v1/изменённый usr-merge alias отвергаются.
+
+Executor/journal/rollback/baseline CAS/isolation не менялись. Pins None. Проверки, syntax checks, SSH/sudo/commit/push не запускались. Последние 6/6 PASS и 110 helper PASS относятся к прежнему состоянию; v2 не проверена. Следующий шаг — ручной make verify PHP_VERSION=8.4, затем сбор v2 candidate на disposable VM и review административной closure до approvals.
+
+## 4.4 — изоляция environment authority fixture после verify
+
+Ручной verify `20261209-001627-f9SgA0`: PHPUnit/PHPStan/PHP-CS-Fixer/Python installer/shell syntax PASS; Python helper — 110 tests, 1 error, 10.996 s; всего 16 s. Первый positive authority scenario получил loader_override из унаследованного окружения.
+
+Fixture AuthorityManifestTests теперь задаёт очищенное environment с восстановлением после теста; отрицательный LD_PRELOAD scenario сохранён и проверяет точную причину loader_override. Runtime policy и pins не менялись. Проверки повторно не запускались. Следующий шаг — ручной make verify PHP_VERSION=8.4.
+
+## 4.4 — MEDIUM: общий systemd service.d включён в authority
+
+Добавлено обязательное coverage /etc/systemd/system/service.d: trusted absence либо reviewed membership с hashes содержимого каждого entry (symlink targets разрешаются существующей policy). Membership без content coverage отвергается. Collector собирает этот каталог рекурсивно. Regression scenarios покрывают отсутствие coverage/content и появление, изменение, добавление/удаление drop-in и удаление каталога после approval при неизменном manifest.
+
+TCB policy и pins (None) сохранены. Проверки не запускались; SSH/sudo/commit/push не выполнялись. Следующий шаг — ручной make verify PHP_VERSION=8.4, затем обновление candidate на VM.
+
+## 4.4 — approvals disposable ARM64 VM получены
+
+Пользователь выдал ICU, commands и execution approvals на authority SHA256 `5679792643f6a930672665dde0a5b73b8fdd52878beabb3999ab3ba98afff09f`, machine-id `a0e0847881e044468f9911480d59e01b`, PHP master 8.4. Три APPROVED pins установлены на этот digest. Область допуска — существующая disposable Debian ARM64 VM, не production. Host binding, runtime preflight, drift checks и остальные механизмы безопасности не изменены.
+
+Проверки, перенос и установка не выполнялись; SSH/sudo/commit/push не запускались. Следующий шаг — упаковка reviewed helper/PHP CLI с существующим vendor, перенос через limactl copy, независимая root-owned установка на указанной VM и последующая VM verification. Production не изменён.
+
+## 4.4 — closed-approvals fixture после выдачи VM approvals
+
+Ручной verify `20261209-004314-68DJN3`: PHPUnit/PHPStan/PHP-CS-Fixer/Python installer/shell syntax PASS; Python helper — 110 tests, 1 failure, 10.839 s. test_closed_approvals_do_not_open_native_binding_or_executor ошибочно ожидал approved()==False для реальных уже утверждённых VM pins.
+
+Тест явно задаёт три None pins только в scoped fixture с автоматическим восстановлением. Проверки отказа native binding и executor сохранены. Утверждённые runtime pins, host binding и security policy не изменены. Повторные проверки не запускались; следующий шаг — ручной make verify PHP_VERSION=8.4.
+
+## 4.4 — Debian default vhost: nginx_names_unverified
+
+Первый authoritative VM preflight по сообщению пользователя: authority/ICU/execution/baseline/filesystem/NSS/FPM CLEAR; nginx.domain UNKNOWN для ASCII и IDN. Причина в Nginx.inspect: server_name _ был объединён с отсутствующим/пустым именем и требовал return 444. Штатный Debian default vhost обслуживает static root, поэтому устанавливался uncertain при CLEAR declared_graph. provisioning_preflight корректно передаёт ICU canonicalizer; причина не в ICU.
+
+Минимально отделён exact singleton server_name _: literal non-DNS name не резервирует DNS-домены, return 444 больше не требуется только для этого случая. Проверки listen/дубликатов default endpoints, wildcard/regex/conflicts и unsupported grammar сохранены. Добавлены configuration и authoritative regression scenarios с Debian default vhost для ASCII/IDN, конфликтами, wildcard/regex и двойным default endpoint. Authority/pins и прочие подсистемы не менялись. Проверки не запускались; следующий шаг — ручной make verify PHP_VERSION=8.4 и повторный VM preflight после reviewed helper update.
+
+## 4.4 — исправление useradd shadow 4.17.4 и защищённая диагностика
+
+По upstream shadow 4.17.4 src/useradd.c и lib/getdef.c установлена несовместимость: -K CREATE_MAIL_SPOOL=no вызывает unknown item и E_BAD_ARG (3) до mutation, поскольку CREATE_MAIL_SPOOL относится к /etc/default/useradd, а не login.defs. Аргумент удалён; --system уже исключает mail spool. SUB_UID_COUNT=0/SUB_GID_COUNT=0 поддерживаются и сохранены. Это объясняет наблюдавшийся pending=1; исходный VM stderr был утрачен, прямое подтверждение exit code той попытки unavailable.
+
+FixedProcess сохраняет до 4096 bytes stderr в памяти; в существующий root-only helper-audit.jsonl попадают только exact allowlisted строки (остальное [redacted stderr]), exit/signal/errno, фиксированная причина, action и operation correlation. stdout/argv/exception text не сохраняются. Diagnostics пишутся после process cleanup, в том числе при exhausted process budget; audit failure остаётся fail-closed. Recovery engine не менялся. Regression tests добавлены для argv, redaction/injection/truncation/nonzero/spawn/timeout/output limit и защищённого audit (mode/hardlink/symlink).
+
+Pins/authority policy сохранены. Тесты/syntax checks не запускались; VM не восстанавливалась, installation/SSH/sudo/commit/push не выполнялись. Backup ~/LimaBackups/site-manager-test-before-executor-20261209-005012 содержит disk и VZ metadata; консистентность backup не проверялась. Следующий шаг — ручной verify, остановка VM, сохранение failed instance, восстановление backup, установка reviewed helper и повторный authoritative preflight/site.create. Не сбрасывать pending intent вручную.

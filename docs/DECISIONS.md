@@ -66,3 +66,31 @@ FPM global overrides учитываются по явному порядку inc
 4.3.4: минимальный profile v2 фиксирует только необходимый config/NSS baseline, directory membership и exact link targets, с явными административными prerequisites. Полный package inventory, универсальные parsers и новый audit не создаются. Старый v1 profile совместим для scope observations, но baseline admission требует v2. Любая неполнота/ошибка остаётся UNKNOWN, baseline не обновляется автоматически. Candidate — проект с false prerequisites, не auto-enrollment и не свидетельство происхождения.
 
 Интеграция CLI выполняется через отдельный non-root ProcessPreflightGateway, поскольку рабочий privileged dispatch запрещено расширять до 4.3.5. V1 и wire schema v2 неизменны; категории вычисляются локально по фиксированным общим правилам, новый check считается mandatory. JSON CLI получает additive preflight/categories, старые conflicts и UNKNOWN сохраняются. Snapshot остаётся null, все execution/native-IDN/configtest approval gates закрыты. Checkout smoke не означает готовность упаковки/установки нового worker; installer на этом этапе не меняется.
+
+## 4.3.5 / 4.4 — разделение допуска разработки и активации
+
+Security Review baseline `6aad949`: **READY TO IMPLEMENT EXECUTOR**. Архитектурный gate 4.3.5 закрыт; будущая реализация executor не является prerequisite для разрешения её начать. Отдельно остаются обязательными amd64 ICU trust approval, configtest/reload authority и approval реального execution. Никаких новых stages, blanket exceptions или преобразования UNKNOWN в CLEAR.
+
+Executor orchestration реализуется в независимом Python helper component, без подключения к v1 dispatch. PHP передаёт только SiteParameters; root-side fixed resources/paths/templates вычисляются заново. На первом шаге adapter только в tests, mutations только in-memory. Рабочий PHP SiteExecutor — BlockedSiteExecutor, без sudo/process; интерфейс не принимает PHP-generated operation plan. CLI dry-run никогда не вызывает executor. JSON получает additive execution=null/blocked, без изменения старых типов.
+
+Journal intent предшествует mutation; receipt привязывает объект к операции. Потеря receipt или неопределённый baseline CAS не оправдывают удаление по совпавшему имени. Recovery останавливается и блокирует следующие операции. Baseline меняется по CAS только на точный delta собственных подтверждённых действий, а не recapture всей машины. Terminal audit обязателен; committed без finish остаётся unresolved. Digest фиксированного плана защищает от автоматического reinterpretation журнала после изменения templates. Persisted journal/backup и kernel mutation adapters ещё требуют реализации/проверки — память fake не доказывает filesystem durability.
+
+## 4.4 — двухфазные metadata и cooperative baseline CAS
+
+Реальные filesystem writes создают дерево с restrictive root metadata. Передача source владельцу web и runtime каталогов runtime identity выполняется после создания дерева отдельной write-ahead phase; rollback сначала замораживает ancestors. Причина: непосредственный chown каждого parent при создании допускал бы непривилегированную подмену names во время следующих root mutations. Незавершённая phase не считается безопасно выполненной: recovery_required, без автоматического угадывания ownership.
+
+Durable journal/state/backup хранятся независимо от PHP releases в fixed root-owned operations directory. Orphan/temp/непроверенный объект блокирует новую операцию; автоматического удаления нет. CAS — проверенный exact own delta и atomic profile replace под общим lock; административные writers обязаны участвовать в lock. Absolute CAS против hostile root не обещается. Account rollback выполняется через fixed inverse operations с проверкой rows, не переписыванием passwd/shadow backup. Recovered services возвращаются к старой конфигурации до удаления UID.
+
+System adapter остаётся недостижим через production dispatch и имеет безусловный activation refusal. Новые non-root integration tests выполняют настоящие filesystem calls только в TemporaryDirectory; native account commands заменены fixture runner. Это позволяет проверять durable primitives без открытия approvals и не выдаёт simulation за root integration.
+
+## 4.4 — отдельный fixed v2 endpoint и reviewed authority pins
+
+V1 healthcheck не расширяется mutating операциями. V2 endpoint ограничен preflight/create/recover и независимо устанавливается root-owned; PHP gateway использует только fixed argv и bounded stdin/stdout. Native configtest/reload доступны только внутри executor после authority verification, не отдельными remote operations. Не добавляются sudoers wildcard/NOPASSWD rules.
+
+Чтобы административный manifest сам не выдавал себе approval, authority checksum фиксируется в коде отдельно для ICU, commands и execution. Pins остаются None до обязательных reviews. Mutable managed config baseline и immutable native closure разделены: собственные vhosts/pools изменяются только через existing CAS, не требуют blanket recapture и не блокируют второй сайт из-за неподвижной directory membership в authority.
+
+Readiness=ready теперь поддерживается v2 codec, но требует проверенных gate checks и сохраняет snapshot=null. Root повторяет preflight перед записью. Предыдущий blanket execution blocker заменён проверяемым admission; пока approvals отсутствуют, результат остаётся blocked. Отсутствие нового helper сохраняет legacy local planning; недоступность установленного helper не маскируется fallback. Неопределённый execution transport не считается доказательством отсутствия изменений.
+
+## Authority Policy v2 — Debian TCB (2026-12-09)
+
+Принято: Debian packages/Python/ICU/glibc/loader входят в TCB managed single-admin сервера. Причина: полная recursive native closure дублировала package manager/loader и блокировала завершение v0.4.0. Следствие: package binary updates не требуют повторного file hashing; административные конфигурации и точки расширения сохраняют drift/metadata контроль. Компрометация root/package supply chain вне модели. Подробный контракт — SECURITY.md, Authority Policy v2.

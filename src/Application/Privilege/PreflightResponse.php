@@ -14,7 +14,7 @@ final readonly class PreflightResponse
     public array $checks;
 
     /** @param array<mixed> $checks */
-    public function __construct(public string $status, public string $correlationId, array $checks)
+    public function __construct(public string $status, public string $correlationId, array $checks, string $readiness = 'blocked')
     {
         if (!in_array($status, ['ok','failed','timeout','unavailable','invalid','busy','dry_run'], true)
             || !preg_match('/^[a-f0-9]{32}$/D', $correlationId) || !array_is_list($checks) || count($checks) > 128) {
@@ -28,7 +28,23 @@ final readonly class PreflightResponse
             $ids[$check->id] = true;
         }
         $this->checks = $checks;
-        $this->readiness = 'blocked';
+        if (!in_array($readiness, ['ready','blocked'], true)) {
+            throw new \InvalidArgumentException('Invalid readiness');
+        }
+        if ($readiness === 'ready') {
+            $clear = [];
+            foreach ($checks as $check) {
+                if ($check->state === \SiteManager\Application\Provisioning\CheckState::Clear) {
+                    $clear[] = $check->id;
+                } elseif ($check->category() !== 'diagnostic') {
+                    throw new \InvalidArgumentException('Unproven readiness');
+                }
+            }
+            if ($status !== 'ok' || array_diff(['authoritative_preflight','idna','admission.idn_trust','admission.configtest_reload','admission.execution_gate','admission.baseline','managed_profile','configuration_coverage'], $clear) !== []) {
+                throw new \InvalidArgumentException('Missing admission evidence');
+            }
+        }
+        $this->readiness = $readiness;
         $this->policyVersion = PreflightCodec::POLICY;
         $this->snapshot = null;
     }

@@ -42,11 +42,11 @@ final class SiteCreateCommandTest extends TestCase
         foreach ([CheckState::Clear, CheckState::Conflict, CheckState::Unknown] as $state) {
             $planner = new FakeSitePlanner($state);
             $tester = $this->tester($planner);
-            $code = $tester->execute(['domain' => 'пример.рф', '--driver' => 'static', '--json' => true], ['interactive' => true, 'decorated' => true, 'capture_stderr_separately' => true]);
+            $code = $tester->execute(['domain' => 'пример.рф', '--driver' => 'static', '--json' => true, '--dry-run' => true], ['interactive' => true, 'decorated' => true, 'capture_stderr_separately' => true]);
             self::assertSame($state === CheckState::Clear ? 0 : 1, $code);
             $result = json_decode($tester->getDisplay(), true, 512, JSON_THROW_ON_ERROR);
             self::assertSame($state === CheckState::Clear ? 'ready' : 'blocked', $result['status']);
-            self::assertSame(['schema_version','mode','read_only','execution_supported','dry_run_requested','readiness','site','infrastructure','operations','preconditions','conflicts','unknown','warnings','errors','preflight','preflight_categories'], array_keys($result['data']));
+            self::assertSame(['schema_version','mode','read_only','execution_supported','dry_run_requested','readiness','site','infrastructure','operations','preconditions','conflicts','unknown','warnings','errors','preflight','preflight_categories','execution'], array_keys($result['data']));
             self::assertTrue($result['data']['read_only']);
             self::assertFalse($result['data']['execution_supported']);
             self::assertSame('xn--e1afmkfd.xn--p1ai', $result['data']['site']['domain_ascii']);
@@ -107,7 +107,7 @@ final class SiteCreateCommandTest extends TestCase
             self::assertSame($driver === 'static' ? null : '8.5', $planner->requests[0]->phpVersion);
             self::assertSame('public', $planner->requests[0]->documentRoot);
             self::assertStringContainsString('BLOCKED', $tester->getDisplay());
-            self::assertStringContainsString('Execution is not implemented', $tester->getDisplay());
+            self::assertStringContainsString('Privileged execution is disabled', $tester->getDisplay());
             if ($driver === 'static') {
                 self::assertStringNotContainsString('PHP version (installed', $tester->getDisplay());
             }

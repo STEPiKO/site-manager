@@ -118,6 +118,31 @@ class ConfigurationTests(unittest.TestCase):
         self.write(path, 'server { listen 80 default_server; }')
         self.assertEqual(State.UNKNOWN, self.nginx()['nginx.domain'].state)
 
+    def test_debian_default_vhost_names_ascii_and_idn(self):
+        default = ('server { listen 80 default_server; listen [::]:80 default_server; '
+                   'root /var/www/html; index index.html index.htm index.nginx-debian.html; '
+                   'server_name _; location / { try_files $uri $uri/ =404; } }')
+        self.write('etc/nginx/sites-available/default', default)
+        for domain in ('executor-first.test', 'xn--e1afmkfd.executor.test'):
+            with self.subTest(domain=domain):
+                self.parameters = Parameters(domain, 'php', '8.4', 'public')
+                checks = self.nginx()
+                self.assertEqual(State.CLEAR, checks['nginx.declared_graph'].state)
+                self.assertEqual(State.CLEAR, checks['nginx.domain'].state)
+                self.assertEqual('nginx_domain_absent', checks['nginx.domain'].reason_code)
+                for name, expected in ((domain, State.CONFLICT), ('*.test', State.UNKNOWN),
+                                       ('*.executor.test', State.CONFLICT if '.executor.' in domain else State.CLEAR),
+                                       ('~^executor', State.UNKNOWN)):
+                    self.write('etc/nginx/conf.d/test.conf',
+                               f'server {{ listen 80; server_name {name}; }}')
+                    self.assertEqual(expected, self.nginx()['nginx.domain'].state)
+                (self.base / 'etc/nginx/conf.d/test.conf').unlink()
+        self.write('etc/nginx/conf.d/test.conf',
+                   'server { listen 80 default_server; server_name _; }')
+        self.assertEqual(State.UNKNOWN, self.nginx()['nginx.domain'].state)
+        self.write('etc/nginx/sites-available/default', default.replace('server_name _;', 'strange directive;'))
+        self.expect_nginx('nginx_directive_unsupported')
+
     def test_graph_and_symlink_races(self):
         for change in ('file', 'glob', 'symlink'):
             with self.subTest(change=change):

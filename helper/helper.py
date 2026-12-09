@@ -88,10 +88,12 @@ def execute(request):
     return response('dry_run' if request['dry_run'] else 'ok')
 
 
-def audit(correlation_id, operation, status, started, initiator, event="finish"):
-    record = {'correlation_id': correlation_id, 'event': event, 'protocol': 1, 'operation': operation,
+def audit(correlation_id, operation, status, started, initiator, event="finish", *, protocol=1, transaction_id=None):
+    record = {'correlation_id': correlation_id, 'event': event, 'protocol': protocol, 'operation': operation,
               'status': status, 'duration_ms': round((time.monotonic()-started)*1000),
               'initiator': initiator}
+    if transaction_id is not None:
+        record['transaction_id'] = transaction_id
     fd = open_trusted(AUDIT, os.O_WRONLY | os.O_APPEND)
     try:
         data = (json.dumps(record, separators=(',', ':')) + '\n').encode()

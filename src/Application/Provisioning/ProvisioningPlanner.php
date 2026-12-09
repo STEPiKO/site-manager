@@ -78,8 +78,8 @@ final readonly class ProvisioningPlanner implements SitePlanner
             $checks[] = new PlanCheck('FPM resource budget', CheckState::Unknown, 'Global process.max=4 per version is a supplied baseline, not an observed available budget');
         }
         $operations = [new PlanOperation(OperationType::Identity, $site->identity, ['group' => $site->identity,'shell' => '/usr/sbin/nologin','system' => true])];
-        foreach ([$infra->source => 'web',$infra->runtime => $site->identity] as $path => $owner) {
-            $operations[] = new PlanOperation(OperationType::Directory, $path, ['owner' => $owner]);
+        foreach ([$infra->source => 'web',$infra->publicRoot => 'web',$infra->runtime => $site->identity] as $path => $owner) {
+            $operations[] = new PlanOperation(OperationType::Directory, $path, ['owner' => $owner,'group' => $site->identity,'mode' => $owner === 'web' ? '2750' : '0750']);
         }
         $operations[] = new PlanOperation(OperationType::Directory, $infra->logs, ['owner' => 'root','group' => 'adm','mode' => '0750']);
         $operations[] = new PlanOperation(OperationType::Access, $infra->source, ['source_owner' => 'web','runtime_user' => $site->identity,'runtime_read_only' => true,'writable_paths' => array_map(static fn (string $path): string => $infra->source.'/'.$path, $driver->writablePaths()),'nginx_user' => 'www-data','nginx_public_root' => $infra->publicRoot,'deny_private_paths' => ['.git','.env','.env.*','*.key','*.pem']]);
@@ -89,11 +89,38 @@ final readonly class ProvisioningPlanner implements SitePlanner
                 'max_children' => 4,'idle_timeout' => '30s','max_requests' => 500,'memory_limit' => '256M','required_process_max' => 4]);
         }
         $operations[] = new PlanOperation(OperationType::Registry, $infra->registry, $site->configuration()->registryData());
-        $warnings = ['Read-only proposal; no executor and no resource is created.','All observations must be revalidated under a lock before future execution.','No credentials, databases, Redis, DNS, SSL, Git or background services are provisioned.','Deny basename patterns are not a secret scanner: executor must validate paths, symlinks, ACL and isolate source root before publication.'];
+        $warnings = ['Read-only proposal; privileged execution is disabled and no resource is created.','All observations must be revalidated under a lock before future execution.','No credentials, databases, Redis, DNS, SSL, Git or background services are provisioned.','Deny basename patterns are not a secret scanner: executor must validate paths, symlinks, ACL and isolate source root before publication.'];
         $response = null;
         if ($this->preflight !== null) {
             try {
                 $response = $this->preflight->request(new \SiteManager\Application\Privilege\PreflightRequest($site, true));
+                if ($response->readiness === 'ready') {
+                    $proof = [];
+                    foreach ($response->checks as $item) {
+                        if ($item->state === CheckState::Clear) {
+                            $proof[$item->id] = true;
+                        }
+                    }
+                    $coverage = [$infra->source => 'fs.source',$infra->runtime => 'fs.runtime',$infra->logs => 'fs.logs',
+                        $infra->nginx => 'fs.nginx',$infra->enabled => 'fs.nginx_enabled',$infra->registry => 'fs.registry',
+                        'registration' => 'fs.registry','passwd:'.$site->identity => 'nss.runtime_user',
+                        'group:'.$site->identity => 'nss.runtime_group','configuration coverage' => 'configuration_coverage'];
+                    if ($infra->pool !== null && $infra->socket !== null) {
+                        $coverage[$infra->pool] = 'fs.fpm_pool';
+                        $coverage[$infra->socket] = 'fs.fpm_socket';
+                        $coverage['FPM resource budget'] = 'fpm.'.$site->phpVersion.'.process_max';
+                    }
+                    foreach (['/var/www' => 'source','/var/lib/sites' => 'runtime','/var/log/sites' => 'logs',
+                        '/etc/nginx/sites-available' => 'nginx','/etc/nginx/sites-enabled' => 'nginx_enabled','/etc/site-manager/sites' => 'registry'] as $directory => $resource) {
+                        $coverage['legacy aliases '.$directory] = 'legacy.'.$resource;
+                    }
+                    $checks = array_map(static function (PlanCheck $check) use ($coverage, $proof): PlanCheck {
+                        $id = $coverage[$check->resource] ?? null;
+                        return $check->state === CheckState::Unknown && $id !== null && isset($proof[$id])
+                            ? new PlanCheck($check->resource, CheckState::Clear, $check->reason.'; superseded by authoritative '.$id)
+                            : $check;
+                    }, $checks);
+                }
                 foreach ($response->checks as $check) {
                     if ($check->category() === 'diagnostic') {
                         $warnings[] = 'Preflight '.$check->id.': '.$check->state->value.' ('.$check->reasonCode.').';
@@ -104,8 +131,8 @@ final readonly class ProvisioningPlanner implements SitePlanner
             } catch (\Throwable) {
                 $checks[] = new PlanCheck('preflight:transport', CheckState::Unknown, 'Preflight unavailable');
             }
-            // Даже чистый/неполный ответ не разрешает исполнение: gate 4.3.5 не открыт.
-            $checks[] = new PlanCheck('preflight:execution', CheckState::Unknown, 'Read-only preflight; stage 4.3.5 approval is required');
+            // Даже чистый/неполный ответ не разрешает исполнение: архитектурный допуск 4.3.5 не открывает privileged execution.
+            $checks[] = new PlanCheck('preflight:execution', $response?->readiness === 'ready' ? CheckState::Clear : CheckState::Unknown, 'Execution requires a new authoritative preflight under lock');
         }
         return new ProvisioningPlan($infra, $operations, $checks, $warnings, $response);
     }

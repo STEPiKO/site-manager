@@ -58,7 +58,7 @@ final class PreflightCodec
         $value = self::load($json, self::OUTPUT_LIMIT);
         self::fields($value, ['version','status','correlation_id','policy_version','readiness','checks','snapshot']);
         if ($value->version !== 2 || !is_string($value->status) || !is_string($value->correlation_id)
-            || $value->policy_version !== self::POLICY || $value->readiness !== 'blocked' || $value->snapshot !== null
+            || $value->policy_version !== self::POLICY || !in_array($value->readiness, ['ready','blocked'], true) || $value->snapshot !== null
             || !is_array($value->checks) || count($value->checks) > 128) {
             throw new \InvalidArgumentException('Invalid preflight response');
         }
@@ -79,11 +79,11 @@ final class PreflightCodec
             }
             $checks[] = new PreflightCheck($check->id, $state, $check->reason_code, $evidence);
         }
-        return new PreflightResponse($value->status, $value->correlation_id, $checks);
+        return new PreflightResponse($value->status, $value->correlation_id, $checks, $value->readiness);
     }
 
     /** @param list<string> $keys */
-    private static function fields(mixed $value, array $keys): void
+    public static function fields(mixed $value, array $keys): void
     {
         if (!$value instanceof \stdClass || count(get_object_vars($value)) !== count($keys)
             || array_diff(array_keys(get_object_vars($value)), $keys) !== []) {
@@ -91,7 +91,7 @@ final class PreflightCodec
         }
     }
 
-    private static function load(string $json, int $limit): mixed
+    public static function load(string $json, int $limit): mixed
     {
         if (strlen($json) > $limit) {
             throw new \InvalidArgumentException('Preflight size limit');

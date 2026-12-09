@@ -115,7 +115,7 @@ def decode_response(raw):
     if (type(value['version']) is not int or value['version'] != 2
             or type(value['status']) is not str or value['status'] not in ('ok', 'failed', 'timeout', 'unavailable', 'invalid', 'busy', 'dry_run')
             or type(value['correlation_id']) is not str or not re.fullmatch('[a-f0-9]{32}', value['correlation_id'])
-            or value['policy_version'] != POLICY or value['readiness'] != 'blocked' or value['snapshot'] is not None
+            or value['policy_version'] != POLICY or value['readiness'] not in ('ready', 'blocked') or value['snapshot'] is not None
             or type(value['checks']) is not list or len(value['checks']) > CHECK_LIMIT):
         raise ValueError('invalid response')
     seen = set()
@@ -133,6 +133,12 @@ def decode_response(raw):
                     or type(evidence['result']) is not str or evidence['result'] not in ('present', 'absent')):
                 raise ValueError('invalid evidence')
         seen.add(check['id'])
+    if value['readiness'] == 'ready':
+        from preflight_observers import Observation, State
+        if (value['status'] != 'ok' or not value['checks']
+                or not {'authoritative_preflight', 'idna', 'admission.idn_trust', 'admission.configtest_reload', 'admission.execution_gate', 'admission.baseline', 'managed_profile', 'configuration_coverage'}.issubset({c['id'] for c in value['checks'] if c['state'] == 'clear'})
+                or any(c['state'] != 'clear' and Observation(c['id'], State(c['state']), c['reason_code']).category() != 'diagnostic' for c in value['checks'])):
+            raise ValueError('invalid ready response')
     return value
 
 

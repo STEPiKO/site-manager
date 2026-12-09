@@ -279,7 +279,11 @@ class Nginx:
                     if endpoint in defaults: uncertain = True
                     defaults.add(endpoint)
             declared = server.get('server_name', [])
-            if not declared or declared == ['_'] or declared == ['']:
+            # Debian default vhost: '_' — literal non-DNS name, не wildcard.
+            # default_server выбирает fallback, но не резервирует имена других vhosts.
+            if declared == ['_']:
+                continue
+            if not declared or declared == ['']:
                 if server.get('return') != ['444']: uncertain = True
                 continue
             for name in declared:
@@ -295,14 +299,14 @@ class Nginx:
                     continue
                 try:
                     if name.startswith('*.') or name.startswith('.'):
-                        base = ascii_alias(name.removeprefix('*.').removeprefix('.'))
+                        base = ascii_alias(name.removeprefix('*.').removeprefix('.'), getattr(self.tree, 'canonical_domain', None))
                         conflict |= self.parameters.domain_ascii.endswith('.' + base) or (name.startswith('.') and self.parameters.domain_ascii == base)
                     elif name.endswith('.*'):
                         prefix = name[:-2].lower()
-                        ascii_alias(prefix + '.invalid')
+                        ascii_alias(prefix + '.invalid', getattr(self.tree, 'canonical_domain', None))
                         conflict |= self.parameters.domain_ascii.startswith(prefix + '.')
                     else:
-                        conflict |= ascii_alias(name) == self.parameters.domain_ascii
+                        conflict |= ascii_alias(name, getattr(self.tree, 'canonical_domain', None)) == self.parameters.domain_ascii
                 except Uncertain:
                     uncertain = True
         return [Observation('nginx.declared_graph', State.CLEAR, 'declared_graph_supported', (Evidence('nginx_configuration', 'declared_graph', 'present'),)),

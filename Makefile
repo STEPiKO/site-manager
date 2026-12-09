@@ -13,6 +13,7 @@ ARTISAN_ARGS ?=
 .PHONY: help workspace laravel-workspace laravel-workspace-root node-workspace docker-laravel-up composer laravel-artisan
 
 help:
+	@echo 'make verify PHP_VERSION=8.4 — Run all checks, summarize results and save logs'
 	@echo 'make php-build              — Build workspace and FPM 8.4/8.5'
 	@echo 'make php-up PHP_VERSION=8.5 — Start selected runtime without building'
 	@echo 'make php-switch PHP_VERSION=8.5 — Switch HTTP and default CLI version'
@@ -77,6 +78,39 @@ format:
 cli:
 	cd "$(LARADOCK)" && docker compose exec -T --user=laradock -w "$(PROJECT_PATH)" $(PHP_WORKSPACE) php bin/$(CLI) $(CLI_ARGS)
 check: test analyse lint
+
+.PHONY: test-python-helper test-python-installer lint-shell verify
+test-python-helper:
+	cd "$(LARADOCK)" && docker compose exec -T --user=laradock -w "$(PROJECT_PATH)" $(PHP_WORKSPACE) python3 -B -m unittest discover -s tests/helper -p 'test_*.py'
+
+test-python-installer:
+	cd "$(LARADOCK)" && docker compose exec -T --user=laradock -w "$(PROJECT_PATH)" $(PHP_WORKSPACE) python3 -B -m unittest discover -s tests/installer -p 'test_*.py'
+
+lint-shell:
+	cd "$(LARADOCK)" && docker compose exec -T --user=laradock -w "$(PROJECT_PATH)" $(PHP_WORKSPACE) find scripts helper tests -type f -name '*.sh' -exec bash -c 'result=0; for script; do printf "%s\n" "$$script"; bash -n "$$script" || result=1; done; exit "$$result"' bash {} +
+
+verify:
+	@mkdir -p storage/test-logs || exit 1; \
+	log_dir=$$(mktemp -d "storage/test-logs/$$(date +%Y%m%d-%H%M%S)-XXXXXX") || exit 1; \
+	result=0; total_start=$$(date +%s); \
+	printf 'Logs: %s\n\n' "$$log_dir"; \
+	printf '%-22s %-6s %8s\n' 'Check' 'Result' 'Time'; \
+	for target in test analyse lint test-python-helper test-python-installer lint-shell; do \
+		case "$$target" in \
+			test) label=PHPUnit ;; \
+			analyse) label=PHPStan ;; \
+			lint) label=PHP-CS-Fixer ;; \
+			test-python-helper) label='Python helper' ;; \
+			test-python-installer) label='Python installer' ;; \
+			lint-shell) label='Shell syntax' ;; \
+		esac; \
+		started=$$(date +%s); \
+		if $(MAKE) --no-print-directory "$$target" >"$$log_dir/$$target.log" 2>&1; then status=PASS; else status=FAIL; result=1; fi; \
+		elapsed=$$(( $$(date +%s) - started )); \
+		printf '%-22s %-6s %7ss\n' "$$label" "$$status" "$$elapsed"; \
+	done; \
+	printf '\nTotal: %ss | Logs: %s\n' "$$(( $$(date +%s) - total_start ))" "$$log_dir"; \
+	exit "$$result"
 
 .PHONY: test-bundle
 test-bundle:

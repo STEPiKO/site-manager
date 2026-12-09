@@ -104,3 +104,13 @@ Bash/Zsh используют штатную Symfony completion: create, options
 `site create <domain> --driver=laravel --php=8.4 --dry-run --json` дополнительно вызывает локальный non-root Python preflight, без sudo и без изменений. Команда остаётся read-only и без --dry-run. Старые JSON поля/типы сохранены; добавлены data.preflight (v2 response либо null) и data.preflight_categories (mandatory/administrative/diagnostic lists идентификаторов). Snapshot=null, execution_supported=false; ожидаемый exit 1/BLOCKED до gate 4.3.5. Mandatory/admin UNKNOWN блокируют; diagnostics остаются warnings, conflicts никогда не скрываются.
 
 Для проверки использовать checkout с helper/preflight_cli.py; отсутствующий worker в установленной сборке даёт unavailable, а не silent success. Profile/candidate и точная Debian VM процедура описаны в tests/helper/CONFIGURATION.md. Quiet, no-ansi, completion и existing input validation не меняются.
+
+## 4.4 — site create execution gate
+
+`site create ... --dry-run` сохраняет планирование без invocation executor. Без флага CLI проверяет возможность исполнения только после ready plan; production adapter сейчас всегда BLOCKED, без sudo/привилегированных операций. Старые поля JSON сохраняются, additive `execution` равен null в dry-run/validation error либо `{status: "blocked", reason: "plan_blocked" | "privileged_execution_not_approved" | "execution_unavailable", operation_id: null}`. `execution_supported=false`, `read_only=true`. Exit 0 — ready dry-run, 1 — blocked plan/execution gate/operational failure, 2 — invalid input. Readiness плана сама по себе не разрешает запись. Python simulation тестируется отдельно, не является CLI bypass. Инструкция — tests/executor/README.md.
+
+## 4.4 — integrated execution после approvals
+
+При trusted установленном v2 helper site create использует sudo -n для preflight, без password prompts. Аутентификацию разработчик выполняет отдельно в том же TTY; сама она approvals не открывает. Без helper сохраняется local read-only planning. `--dry-run` никогда не создаёт ресурсы сайта. После обязательного approval обычный create может вернуть execution.status=completed (exit 0), rolled_back/recovery_required/unavailable/blocked (exit 1). Invalid input — exit 2. При возможном выполнении mode=execution/read_only=false; при потере ответа требуется проверка journal, а не утверждение «No changes».
+
+Recovery предусмотрен только fixed v2 helper operation site.recover с operation_id (32 lowercase hex); новая CLI recovery command не добавлялась. Точный VM-сценарий, включая два сайта и concurrency: tests/executor/DEBIAN_VM.md. Сейчас approval pins не заполнены, реальные mutations остаются заблокированными.

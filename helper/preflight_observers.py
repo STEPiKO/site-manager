@@ -314,7 +314,12 @@ def reason(error):
     return 'observation_unavailable'
 
 
-def ascii_alias(value):
+def ascii_alias(value, canonicalizer=None):
+    if canonicalizer is not None:
+        try:
+            return canonicalizer(value)
+        except (ValueError, UnicodeError):
+            raise Uncertain('legacy_alias_unverified') from None
     # PHP DomainName: сначала controls, затем trim только ASCII space.
     if not value.isascii() or re.search(r'[\x00-\x1f\x7f]', value):
         raise Uncertain('legacy_alias_unverified')
@@ -330,7 +335,7 @@ def ascii_alias(value):
     return value
 
 
-def legacy_alias_state(name, resource, domain):
+def legacy_alias_state(name, resource, domain, canonicalizer=None):
     suffix = '.yaml' if resource == 'registry' else '.conf' if resource.startswith('nginx') else None
     # Инфраструктурный suffix удаляется ДО DomainName trim/lowercase, case-sensitive.
     candidates = [name]
@@ -340,7 +345,7 @@ def legacy_alias_state(name, resource, domain):
     uncertain = bool(suffix and not name.endswith(suffix) and name.strip(' ').lower().removesuffix('.').endswith(suffix))
     for candidate in candidates:
         try:
-            if ascii_alias(candidate) == domain:
+            if ascii_alias(candidate, canonicalizer) == domain:
                 return State.CONFLICT
         except Uncertain:
             # Один простой ASCII label не может стать многокомпонентным domain.
@@ -373,7 +378,7 @@ def filesystem(tree, parameters):
             conflict = False
             for name in names:
                 tree.budget.tick()
-                alias = legacy_alias_state(name, resource, parameters.domain_ascii)
+                alias = legacy_alias_state(name, resource, parameters.domain_ascii, getattr(tree, 'canonical_domain', None))
                 uncertain = uncertain or alias == State.UNKNOWN
                 conflict = conflict or alias == State.CONFLICT
             state = State.CONFLICT if conflict else State.UNKNOWN if uncertain else State.CLEAR
