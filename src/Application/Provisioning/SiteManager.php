@@ -170,7 +170,21 @@ final class SiteManager
             if (!$this->exists('/etc/php/'.$version.'/fpm')) {
                 continue;
             }
+
+            $pools = glob(
+                $this->path('/etc/php/'.$version.'/fpm/pool.d/*.conf')
+            );
+
+            if ($pools === false) {
+                throw new \RuntimeException('FPM pool inventory unavailable');
+            }
+
+            if ($pools === []) {
+                continue;
+            }
+
             $dump = $this->commands->run(['/usr/sbin/php-fpm'.$version,'-tt']);
+
             if (str_contains($dump, $site->identity)) {
                 throw new \RuntimeException('Runtime identity conflicts with an existing FPM pool');
             }
