@@ -6,13 +6,22 @@ namespace SiteManager\Application\Provisioning;
 
 final class SiteTemplates
 {
-    public static function nginx(SiteParameters $site): string
+    public static function nginx(SiteParameters $site, bool $tls = false, bool $acme = false): string
     {
         $p = new SiteInfrastructure($site);
         $lines = ['# Site Manager: '.$site->domain, 'server {', '    listen 80;', '    server_name '.$site->domain.';', '    root '.$p->publicRoot.';',
             '    disable_symlinks on;', '    index '.($site->driver === 'static' ? 'index.html;' : 'index.php index.html;'),
             '    access_log '.$p->logs.'/access.log;', '    error_log '.$p->logs.'/nginx-error.log;',
             '    location ~ /\\.(?!well-known(?:/|$)) { deny all; }', '    location ~* \\.(?:key|pem)$ { deny all; }'];
+        if ($tls || $acme) {
+            $lines[] = '    location ^~ /.well-known/acme-challenge/ { root /var/lib/site-manager/acme; }';
+        }
+        if ($tls) {
+            $lines[2] = '    listen 443 ssl;';
+            $lines[] = '    ssl_certificate /etc/letsencrypt/live/'.$site->domain.'/fullchain.pem;';
+            $lines[] = '    ssl_certificate_key /etc/letsencrypt/live/'.$site->domain.'/privkey.pem;';
+            $lines[] = '    ssl_protocols TLSv1.2 TLSv1.3;';
+        }
         if ($site->driver === 'laravel') {
             $lines = [...$lines, '    location / { try_files $uri $uri/ /index.php?$query_string; }', '    location = /index.php {',
                 '        include /etc/nginx/fastcgi_params;', '        fastcgi_param SCRIPT_FILENAME '.$p->publicRoot.'/index.php;', '        fastcgi_pass unix:'.$p->socket.';', '    }'];
@@ -22,7 +31,13 @@ final class SiteTemplates
         } else {
             $lines[] = '    location / { try_files $uri $uri/ =404; }';
         }
-        return implode("\n", [...$lines, '    location ~* \\.php(?:/|$) { return 404; }', '}', '']);
+        $config = implode("\n", [...$lines, '    location ~* \\.php(?:/|$) { return 404; }', '}', '']);
+        if ($tls) {
+            $config .= "server {\n    listen 80;\n    server_name ".$site->domain.";\n"
+                ."    location ^~ /.well-known/acme-challenge/ { root /var/lib/site-manager/acme; }\n"
+                ."    location / { return 301 https://".$site->domain."\$request_uri; }\n}\n";
+        }
+        return $config;
     }
 
     public static function fpm(SiteParameters $site): string

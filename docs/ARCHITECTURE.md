@@ -41,6 +41,36 @@ HTTP vhost, pool сохраняется. Изменённые вручную к�
 требуется ручная сверка с шаблоном. Remove по умолчанию сохраняет данные; `--purge`
 требует явного подтверждения домена. Секреты в registry не сохраняются.
 
+## Application Deployment
+
+ApplicationCommand регистрирует только группы фиксированного CLI Contract и deploy;
+использует прежний ResultRenderer и SiteManagementGateway. DeploymentRequest проверяет
+allowlist actions/options/types и destructive confirmation до dispatch. SiteManager
+читает существующую регистрацию и передаёт application operation в ApplicationDeployment
+под тем же sites.lock/sites.pending. Низкоуровневые file primitives переиспользуются.
+Схема YAML сайта не меняется: дополнительные metadata/secrets находятся в root-only
+`/var/lib/site-manager/apps/DOMAIN/`. Editor protocol отдельно передаёт .env в локальный
+editor вызывающего пользователя, renderer никогда не получает content.
+
+SiteCommandRunner.execute добавляет stdin, controlled environment/cwd, timeout и
+секретобезопасный ответ без stderr. Существующий run для блока 1 не изменён.
+SQL import/export выполняет упакованный bin/site-data с Symfony Process под runtime UID:
+streaming file I/O, временный client file 0600, неограниченный размер dump без JSON/base64.
+Redis использует redis-cli, RESP stdin для ACL mutations и admin SCAN/UNLINK по prefix.
+Git/Composer/npm выполняются через runuser web, Artisan — runtime user. Выбранный PHP
+доступен также в PATH дочерних scripts через root-owned version alias вне apps secrets.
+
+TLS — optional параметры существующего SiteTemplates; HTTP-шаблон без TLS сохраняет
+прежний результат. SiteManager учитывает protected SSL state при сравнении/перезаписи
+своих vhosts. Certbot webroot из root-owned каталога, native configtest/reload и timer
+с фиксированным deploy hook. systemd units/timers выводятся из domain/identity/PHP и
+проверяются systemd-analyze; ручные/чужие файлы не перезаписываются.
+
+Установка использует прежний bundle bin/src/vendor; новых сервисов Site Manager нет.
+Прежняя семантика sites.pending распространена на partial SQL/Git/deploy/ACL failures;
+нет нового transaction engine и обещания rollback прикладных данных. Детали CLI,
+предпосылок, Laravel Redis configuration и ограничений — APPLICATION_DEPLOYMENT.md.
+
 Ниже — описание диагностики и исторических контрактов v0.4 complex executor.
 Разделы про authority/pins/profiles/baseline/journal больше не задают активный workflow.
 

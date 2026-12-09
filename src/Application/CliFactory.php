@@ -60,6 +60,9 @@ final class CliFactory
                 $inspector,
                 executor: $provisioning,
             ));
+            foreach (['db','redis','git','deploy','env','dns','ssl','queue','scheduler'] as $group) {
+                $app->add(new \SiteManager\Console\ApplicationCommand($group, $provisioning));
+            }
             foreach (['edit','enable','disable','php','logs','remove'] as $operation) {
                 $app->add(new \SiteManager\Console\SiteManageCommand($operation, $provisioning));
             }

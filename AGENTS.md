@@ -2,7 +2,7 @@
 
 Документация и комментарии — на русском, код и CLI — на английском. PHP 8.4+, strict_types, PSR-4 SiteManager, PSR-12, constructor DI. Использовать существующие composer.json и composer.lock, Laradock /var/www/site-manager; не создавать Docker-окружение.
 
-Текущий этап — управление сайтами (Site Manager Lite). Агент изменяет код и документацию, но не выполняет реальные инфраструктурные операции. Не подключаться по SSH, не выполнять привилегированные операции, git push и composer update. Не считать локальную среду production. Недоступные данные обозначать unavailable. Не загружать код сайтов в процесс утилиты. Команды процессов передавать массивами Symfony Process. Секреты не выводить и не сохранять в Git/YAML.
+Текущий этап — Application Deployment (блок 2, Site Manager Lite). Блок управления сайтами завершён и не перерабатывается. Агент изменяет код и документацию, но не выполняет реальные инфраструктурные операции. Не подключаться по SSH, не выполнять привилегированные операции, git push и composer update. Не считать локальную среду production. Недоступные данные обозначать unavailable. Не загружать код сайтов в процесс утилиты. Команды процессов передавать массивами Symfony Process. Секреты не выводить и не сохранять в Git/YAML.
 
 Агент пишет код и тесты, но не запускает автоматические проверки без явного запроса пользователя. Тестирование выполняет разработчик с macOS Host через `make verify PHP_VERSION=8.4` в существующем Laradock workspace. Сохранять пользовательские изменения. Фиксировать ограничения и прогресс в docs/PROGRESS.md.
 
@@ -205,3 +205,12 @@ Authority manifests, approval pins, ICU bindings, profiles, baseline hashes,
 logs `/var/log/sites/{domain_ascii}`, registry `/etc/site-manager/sites/{domain_ascii}.yaml`.
 Root никогда не исполняет Git, Composer, Artisan или код сайта. Удаление данных
 разрешено только явно подтверждённым `site remove --purge`.
+
+Application Deployment расширяет существующий helper/lock через ApplicationDeployment.
+Секреты — только root-only apps/DOMAIN/secrets.json, защищённый .env и private key
+вне source. Новые команды не принимают пароли в argv. Git/Composer/npm — web,
+Artisan/SQL transfer/queue/scheduler — runtime UID. Root не исполняет код приложения.
+Не применять cache:clear/optimize:clear с Redis ACL. Настройка DNS, verified SSH host
+keys и read-only deploy keys на Git provider остаётся явным действием администратора.
+Контракт и порядок проверки: docs/APPLICATION_DEPLOYMENT.md. Не переносить PASS
+блока 1 на новые изменения; не запускать проверки без отдельного поручения.

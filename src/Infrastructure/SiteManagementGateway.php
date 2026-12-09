@@ -21,7 +21,7 @@ class SiteManagementGateway implements SitePlanner, SiteExecutor
     public function request(array $request): array
     {
         $payload = json_encode($request, JSON_THROW_ON_ERROR);
-        if (strlen($payload) > 8192) {
+        if (strlen($payload) > 262144) {
             throw new \InvalidArgumentException('Request too large');
         }
         if ($this->factory === null) {
@@ -29,7 +29,7 @@ class SiteManagementGateway implements SitePlanner, SiteExecutor
         }
         $argv = ['/usr/bin/sudo','-n','--','/usr/bin/php8.4','/opt/site-manager/current/bin/site-helper'];
         $process = $this->factory === null
-            ? new Process($argv, '/', ProcessPrivilegeGateway::environment(), $payload, 300)
+            ? new Process($argv, '/', ProcessPrivilegeGateway::environment(), $payload, 7200)
             : ($this->factory)($argv, $payload);
         $output = '';
         $bytes = 0;

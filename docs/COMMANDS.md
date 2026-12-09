@@ -157,3 +157,13 @@ Create готовит инфраструктуру HTTP, а не содержи�
 Artisan, БД, Redis, SSL и deployment сюда не входят. Новые файлы deploy-user должен
 создавать с наследуемыми ACL; перенос файлов с чужими ACL/chmod требует отдельной
 проверки. Существующие вручную изменённые vhost/pool не перезаписываются.
+
+
+## Блок 2 — Application Deployment
+
+Фиксированный CLI Contract `site db/redis/git/env/dns/ssl/queue/scheduler` и
+`site deploy`, параметры, protected credentials и порядок запуска описаны в
+[APPLICATION_DEPLOYMENT.md](APPLICATION_DEPLOYMENT.md). Все операции используют
+существующий установленный helper; новые команды поддерживают --json/--dry-run.
+Пароли в CLI options и стандартном выводе отсутствуют. Предыдущие ограничения
+«Git/БД/Redis/SSL не входят» относятся к блоку 1, не к этим отдельным командам.

@@ -110,3 +110,22 @@ helper не нужны. Не используются authority/pins/profiles/ba
 каталоги не откатываются автоматически; custom configs и legacy registrations
 не импортируются. Ненужный UID после remove сохраняется до ручного завершения
 старых процессов и удаления администратором. Изменение driver/domain — новый сайт.
+
+
+## Application Deployment — стандартные процессы и существующий lock (2026-12-09)
+
+Принято расширить SiteManager dispatch отдельным application service под прежним
+lock, сохранив YAML SiteConfiguration для domain/driver/PHP. Root-only JSON state и
+secrets вне source позволяют не вводить пароли в registry и не ломать старые readers.
+Отдельный маленький non-root bin/site-data нужен только для streaming SQL transfer;
+в нём используется Symfony Process и штатный MariaDB client, не SQL parser.
+
+Git/Composer/npm запускаются web, Artisan и фоновые задачи — runtime UID. Git host
+key pinning выполняет администратор в стандартном SSH known_hosts; read-only право
+deploy key задаётся Git provider. Laravel repository должен поддерживать отдельные
+cache/persistent Redis credentials и ports: env check проверяет фактическую config
+от runtime UID, а приложение не патчится скрыто при deployment.
+
+Сохраняется flat working copy: migrations/import/clear и обновление кода не имеют
+автоматического rollback. Partial failure оставляет backups и sites.pending для
+ручной сверки. Это ограничение явно сообщается, вместо нового transaction framework.

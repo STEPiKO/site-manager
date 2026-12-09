@@ -548,3 +548,96 @@ Unit tests не заменяют эти native сценарии. UID/group и к
 и production не изменены; агент проверки и команды на VM не запускал.
 Следующий шаг — отдельное задание на следующий функциональный блок
 (MariaDB, Redis, Git/deployment, SSL, Queue/Scheduler); автоматически не начинать.
+
+## Application Deployment — реализация блока 2 (2026-12-09)
+
+Добавлены все действия фиксированного CLI Contract: db create/info/import/export/
+password/remove; redis create/info/clear/password/remove; git setup/info/pull;
+deploy; env edit/check; dns check; ssl issue/info/renew/remove; queue enable/disable/
+status/restart/logs; scheduler enable/disable/status/logs. ApplicationCommand
+использует существующие renderer/gateway, поддерживает JSON, dry-run, интерактивные
+repository/email/editor/confirmation. Новых пользовательских команд не добавлено.
+
+Существующий SiteManager dispatch/lock/registry/helper/installer переиспользован.
+ApplicationDeployment работает под прежним sites.lock; metadata/secrets и backups —
+root-only apps/DOMAIN вне YAML/Git. SiteCommandRunner.execute передаёт stdin,
+controlled env/cwd и скрывает stderr. bin/site-data потоково вызывает штатные
+mariadb/mariadb-dump под runtime UID, credentials в временном client file 0600.
+DB/schema/user из identity, grants только своей схемы, SQL identifiers экранированы.
+Redis ACL для 6379/6380 с отдельными passwords, key/channel prefix, запретом FLUSH и
+административных команд; clear — SCAN/UNLINK с проверкой prefix, credentials — stdin
+или private admin file/REDISCLI_AUTH, не argv. Удаление/import требуют confirmation.
+
+Git deploy keys создаются web вне source; verified SSH host key и read-only права
+на Git provider — административные prerequisites. Flat checkout, pull --ff-only,
+отказ tracked env/dirty working copy; Composer install и optional npm ci/build — web.
+Выбранный PHP также задаётся дочерним scripts через protected PATH alias. Artisan,
+config/migrations/caches и фоновые задачи — runtime UID; cache:clear/optimize:clear
+не вызываются. env check загружает реальную Laravel config от runtime UID, проверяет
+DB и оба Redis connections/probe keys; secret values не выводит. Deployment выполняет
+healthcheck через loopback с Host/SNI, управляемые consumers останавливает на время
+изменения кода и перезапускает после успешных шагов.
+
+TLS расширяет прежний шаблон optional flags, обычный HTTP не изменён. Certbot
+webroot — root-owned acme directory; nginx -t/reload, HTTP redirect, renewal timer
+и фиксированный deploy hook. Queue/scheduler используют systemd service/timer,
+runtime UID, выбранный PHP, resource limits и journald. SiteManager учитывает TLS
+при сравнении шаблонов; смена PHP требует отключить активные units, удаление сайта
+требует предварительно убрать прикладные ресурсы. Инспекция PHP без смены разрешена.
+
+Добавлены tests/ApplicationDeploymentTest.php: весь contract dry-run, SQL grants/
+stdin/secrets/transfer UID, Redis ACL/prefix/foreign-key refusal, redaction/partial
+failure marker, deploy UID/PHP и запрет cache:clear, tracked env refusal, TLS и units,
+confirmation/editor redaction, request allowlist и non-root transfer invalid input.
+Обновлены AGENTS/ARCHITECTURE/DECISIONS/COMMANDS/DEPLOYMENT; порядок настройки,
+Laravel Redis mapping, recovery и native acceptance — APPLICATION_DEPLOYMENT.md.
+
+Проверки, линтеры, syntax checks, SSH, sudo, VM/Docker, commit/push агентом не запускались.
+Новые verify и native acceptance — unavailable. Предыдущие 6/6 PASS и VM acceptance
+относятся только к завершённому блоку 1. Production не изменён. Блок 2 реализован,
+но эксплуатационная готовность пока не подтверждена проверками разработчика.
+
+Ограничения: приложение должно поддерживать отдельные Redis cache/persistent env
+variables; CLI не переписывает config/database.php репозитория. SQL import/migrations,
+Redis clear, Git/Composer/build не имеют автоматического rollback; partial failure
+оставляет sites.pending и backups для ручного восстановления. Secrets/private keys/
+backups не удаляются общей retention. DB export по умолчанию не включает routines/
+events; SQL import файл должен читаться runtime UID. SSL — один canonical domain,
+DNS/публичный HTTP и Git provider setup вручную. Dry-run — intent, не external readiness.
+Следующий шаг разработчика: `make verify PHP_VERSION=8.4`, затем review и native
+цепочка APPLICATION_DEPLOYMENT.md на существующей VM (PHP 8.5 специально не ставить).
+
+Дополнение к блоку 2: Laravel deploy с миграциями также требует явного подтверждения
+домена (либо --skip-migrations); отказ происходит до mutations/pending marker.
+Добавлен соответствующий regression test. Redis SELECT оставлен для handshake
+стандартных клиентов; env check требует DB 0, clear работает в DB 0, ACL prefix
+ограничивает keys независимо от выбранной DB. Проверки не запускались.
+
+## Блок 2 — исправления первого verify (2026-12-09)
+
+По логу разработчика `20261209-165553-MTPgcU`: PHPUnit — 1 failure из 104 tests,
+PHPStan — 11 ошибок, PHP-CS-Fixer — один форматируемый вызов; Python helper,
+Python installer и Shell syntax — PASS. Тест deployment теперь отличает штатную
+проверку наличия executable через test от исполнения Git/Composer/npm и сохраняет
+проверку UID для реальных вызовов. Убрано бессодержательное assertTrue(true).
+Добавлены явные проверки строковых типов перед строковыми функциями; тип data
+учитывает числовые ключи Redis-портов без изменения JSON. Вызов execute оформлен
+по diff PHP-CS-Fixer. Проверки агентом не запускались; результат исправлений пока
+не подтверждён. Следующий шаг: разработчик повторяет `make verify PHP_VERSION=8.4`.
+
+## Блок 2 — verify PASS и подготовка VM acceptance (2026-12-09)
+
+Разработчик подтвердил `make verify PHP_VERSION=8.4`: 6/6 PASS после исправлений.
+Подготовлен docs/VM_ACCEPTANCE.md: обновление штатным installer из commit через
+limactl copy, пакеты MariaDB/Redis, cache 6379 и persistent/AOF 6380, минимальный
+Laravel 12 с /up и двумя Redis connections, локальный Git через имеющийся sshd VM.
+Сценарий включает DB roundtrip, реальные Redis ACL отказы/clear isolation, job и
+scheduled callback с UID-маркерами, fast-forward deploy, HTTP и поиск literal
+secrets в registry/tracked files/logs/argv. Никаких внешних Git credentials.
+Код Site Manager не изменён. Команды установки, sudo/SSH, commit/push и проверки
+агентом не выполнялись; native PASS пока отсутствует. Installer требует commit,
+текущее рабочее дерево содержит незакоммиченные изменения; сохранить их должен
+разработчик. Следующий шаг — выполнить сценарий на существующей site-manager-test.
+После PASS — подготовка первого production deployment; публичный DNS, реальный
+Let's Encrypt/renewal и внешний read-only deploy key проверяются там отдельно.
+Блок 3 не начинать.

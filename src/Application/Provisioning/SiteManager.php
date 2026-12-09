@@ -29,9 +29,13 @@ final class SiteManager
     public function handle(array $request): array
     {
         $operation = $request['operation'] ?? null;
-        if (!is_string($operation) || !in_array($operation, ['plan','create','edit','enable','disable','php','logs','remove'], true)
+        $application = is_string($operation) && \SiteManager\Application\Deployment\DeploymentRequest::supports($operation);
+        if ($application) {
+            \SiteManager\Application\Deployment\DeploymentRequest::validate($request);
+        }
+        if (!$application && (!is_string($operation) || !in_array($operation, ['plan','create','edit','enable','disable','php','logs','remove'], true)
             || array_diff(array_keys($request), ['operation','domain','driver','php','document_root','purge','confirmed','lines','log']) !== []
-            || !is_string($request['domain'] ?? null)) {
+            || !is_string($request['domain'] ?? null))) {
             throw new \InvalidArgumentException('Invalid site request');
         }
         $fields = match ($operation) {
@@ -39,8 +43,11 @@ final class SiteManager
             'edit' => ['php','document_root'], 'php' => ['php'],
             'remove' => ['purge','confirmed'], 'logs' => ['log','lines'], default => [],
         };
-        if (array_diff(array_keys($request), ['operation','domain', ...$fields]) !== []) {
+        if (!$application && array_diff(array_keys($request), ['operation','domain', ...$fields]) !== []) {
             throw new \InvalidArgumentException('Unexpected operation parameters');
+        }
+        if (!is_string($request['domain'] ?? null)) {
+            throw new \InvalidArgumentException('Domain is required');
         }
         $domain = new DomainName($request['domain']);
         $domain->assertFilesystemSafe();
@@ -78,6 +85,11 @@ final class SiteManager
             }
             $old = $this->registered($domain->ascii);
             $before = new SiteParameters($old->domain, $old->driver, $old->phpVersion, $old->documentRoot);
+            if ($application) {
+                return (new \SiteManager\Application\Deployment\ApplicationDeployment($this, $this->commands))->handle($before, $request);
+            }
+            $guardOperation = in_array($operation, ['php','edit'], true) && (!isset($request['php']) || $request['php'] === $before->phpVersion) ? 'inspect' : (string)$operation;
+            \SiteManager\Application\Deployment\ApplicationDeployment::guardLifecycle($this, $before, $guardOperation);
             if ($operation === 'logs') {
                 return $this->logs($before, $request);
             }
@@ -230,7 +242,7 @@ final class SiteManager
         $this->commands->run(['/usr/bin/systemctl','is-active','--quiet','php'.$site->phpVersion.'-fpm']);
     }
 
-    private function registered(string $domain): SiteConfiguration
+    public function registered(string $domain): SiteConfiguration
     {
         $path = '/etc/site-manager/sites/'.$domain.'.yaml';
         $this->trusted($path);
@@ -252,7 +264,7 @@ final class SiteManager
     private function assertManaged(SiteParameters $site, bool $enabled): void
     {
         $p = new SiteInfrastructure($site);
-        foreach ([$p->nginx => SiteTemplates::nginx($site)] + ($p->pool === null ? [] : [$p->pool => SiteTemplates::fpm($site)]) as $path => $expected) {
+        foreach ([$p->nginx => SiteTemplates::nginx($site, \SiteManager\Application\Deployment\ApplicationDeployment::hasTls($this, $site))] + ($p->pool === null ? [] : [$p->pool => SiteTemplates::fpm($site)]) as $path => $expected) {
             $this->trusted($path);
             if ($this->read($path) !== $expected) {
                 throw new \RuntimeException('Configuration differs from Site Manager template: '.$path.'. Preserve and reconcile it manually.');
@@ -305,7 +317,7 @@ final class SiteManager
                     $this->unlink($p->pool);
                 }
             } else {
-                $this->write($p->nginx, SiteTemplates::nginx($site));
+                $this->write($p->nginx, SiteTemplates::nginx($site, \SiteManager\Application\Deployment\ApplicationDeployment::hasTls($this, $site)));
                 if ($old?->pool !== null && $old->pool !== $p->pool) {
                     $this->unlink($old->pool);
                 }
@@ -484,18 +496,18 @@ final class SiteManager
         }
     }
 
-    private function path(string $path): string
+    public function path(string $path): string
     {
         return $this->prefix.$path;
     }
 
-    private function exists(string $path): bool
+    public function exists(string $path): bool
     {
         clearstatcache(true, $this->path($path));
         return @lstat($this->path($path)) !== false;
     }
 
-    private function trusted(string $path, bool $directory = false): void
+    public function trusted(string $path, bool $directory = false): void
     {
         if ($path !== '/') {
             $this->trusted(dirname($path), true);
@@ -507,7 +519,7 @@ final class SiteManager
         }
     }
 
-    private function sourcePath(string $path): void
+    public function sourcePath(string $path): void
     {
         $current = '';
         foreach (explode('/', ltrim($path, '/')) as $part) {
@@ -527,7 +539,7 @@ final class SiteManager
         }
     }
 
-    private function safeOptionalFile(string $path): void
+    public function safeOptionalFile(string $path): void
     {
         $this->trusted(dirname($path), true);
         if ($this->exists($path)) {
@@ -535,7 +547,7 @@ final class SiteManager
         }
     }
 
-    private function mkdir(string $path, int $mode): void
+    public function mkdir(string $path, int $mode): void
     {
         $this->vacant($path);
         if (!mkdir($this->path($path), 0700)) {
@@ -548,7 +560,7 @@ final class SiteManager
         }
     }
 
-    private function read(string $path): string
+    public function read(string $path): string
     {
         $value = file_get_contents($this->path($path), false, null, 0, 1048577);
         if ($value === false || strlen($value) > 1048576) {
@@ -557,7 +569,7 @@ final class SiteManager
         return $value;
     }
 
-    private function write(string $path, string $content, int $mode = 0644): void
+    public function write(string $path, string $content, int $mode = 0644): void
     {
         $this->safeOptionalFile($path);
         $temp = $this->path(dirname($path).'/.site-manager-'.bin2hex(random_bytes(8)));
@@ -580,7 +592,7 @@ final class SiteManager
         }
     }
 
-    private function unlink(string $path): void
+    public function unlink(string $path): void
     {
         $this->trusted(dirname($path), true);
         if ($this->exists($path) && !unlink($this->path($path))) {

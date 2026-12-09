@@ -1,6 +1,6 @@
 # DEPLOYMENT
 
-Текущий этап ничего не развёртывает. Будущий deploy использует один рабочий каталог и git pull --ff-only; атомарность не гарантируется. Composer install требует composer.lock; composer update запрещён. Миграции, build, maintenance, кеширование и restart настраиваются отдельно. Laravel cache:clear/optimize:clear запрещены без проверки Redis ACL: очистка только своего prefix. Locks, sessions, queues используют persistent Redis. Queue worker — отдельный systemd unit, scheduler — timer, PHP в ExecStart указан явно. Runtime /var/lib/sites/<domain>, журналы /var/log/sites/<domain>.
+Блок Application Deployment использует один рабочий каталог и git pull --ff-only; атомарность не гарантируется. Действующий CLI и процедура — [APPLICATION_DEPLOYMENT.md](APPLICATION_DEPLOYMENT.md). Composer install требует composer.lock; composer update запрещён. Миграции, build, maintenance, кеширование и restart настраиваются отдельно. Laravel cache:clear/optimize:clear запрещены без проверки Redis ACL: очистка только своего prefix. Locks, sessions, queues используют persistent Redis. Queue worker — отдельный systemd unit, scheduler — timer, PHP в ExecStart указан явно. Runtime /var/lib/sites/<domain>, журналы /var/log/sites/<domain>.
 
 
 ## Установка CLI на Debian 13

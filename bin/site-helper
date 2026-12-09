@@ -53,16 +53,16 @@ try {
         if ($read === []) {
             continue;
         }
-        $chunk = fread(STDIN, 8193 - strlen($payload));
+        $chunk = fread(STDIN, 262145 - strlen($payload));
         if ($chunk === false) {
             throw new RuntimeException('Request input unavailable');
         }
         $payload .= $chunk;
-        if (strlen($payload) > 8192) {
+        if (strlen($payload) > 262144) {
             break;
         }
     }
-    if (strlen($payload) > 8192) {
+    if (strlen($payload) > 262144) {
         throw new InvalidArgumentException('Invalid request size');
     }
     $request = json_decode($payload, true, 16, JSON_THROW_ON_ERROR);
