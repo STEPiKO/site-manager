@@ -56,16 +56,21 @@ final class SiteTemplates
         return 'site-manager-'.$site->identity.'-nuxt.service';
     }
 
-    public static function nuxtService(SiteParameters $site, bool $frontend = false): string
+    public static function nuxtService(SiteParameters $site, bool $frontend = false, bool $legacy = false): string
     {
         $p = new SiteInfrastructure($site);
         $socket = self::nuxtSocket($site);
+        // Сокет появляется после exec. Восстанавливаем маску ACL от runtime UID при каждом старте.
+        $post = $legacy ? [] : [
+            "ExecStartPost=/usr/bin/timeout 20 /bin/sh -ec 'until test -S ".$socket."; do sleep 0.1; done; exec /usr/bin/setfacl -m u:www-data:rw-,m::rw- ".$socket."'",
+        ];
         return implode("\n", ['# Site Manager: '.$site->domain,'[Unit]','Description=Nuxt '.$site->domain,
             'After=network.target','[Service]','Type=exec','User='.$site->identity,'Group='.$site->identity,
             'WorkingDirectory='.$p->source.($frontend ? '/frontend' : ''),'RuntimeDirectory='.basename(dirname($socket)),'RuntimeDirectoryMode=0710',
             'Environment=NODE_ENV=production NITRO_HOST=127.0.0.1 NITRO_UNIX_SOCKET='.$socket,
             'ExecStartPre=/usr/bin/setfacl -m u:www-data:--x,d:u::rwx,d:u:www-data:rw-,d:g::---,d:o::--- '.dirname($socket),
             'ExecStart=/usr/bin/node --env-file='.($frontend ? '../.env' : '.env').' .output/server/index.mjs',
+            ...$post,
             'Restart=on-failure','RestartSec=3','NoNewPrivileges=true','PrivateTmp=true','ProtectSystem=strict',
             'ProtectHome=true','ReadWritePaths='.$p->runtime,'UMask=0077','MemoryMax=512M','TasksMax=128',
             'StandardOutput=journal','StandardError=journal','[Install]','WantedBy=multi-user.target','']);

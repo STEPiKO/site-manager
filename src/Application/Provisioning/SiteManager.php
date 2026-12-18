@@ -292,8 +292,8 @@ final class SiteManager
         $unit = '/etc/systemd/system/'.SiteTemplates::nuxtUnit($site);
         $this->trusted($unit);
         return match ($this->read($unit)) {
-            SiteTemplates::nuxtService($site) => false,
-            SiteTemplates::nuxtService($site, true) => true,
+            SiteTemplates::nuxtService($site), SiteTemplates::nuxtService($site, false, true) => false,
+            SiteTemplates::nuxtService($site, true), SiteTemplates::nuxtService($site, true, true) => true,
             default => throw new \RuntimeException('Foreign or modified Nuxt service'),
         };
     }

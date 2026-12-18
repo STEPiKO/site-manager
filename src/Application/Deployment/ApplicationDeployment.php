@@ -783,11 +783,13 @@ CODE;
         $this->permissions();
         if ($nuxt) {
             $this->checkNuxt($frontend);
-            if ($this->files->nuxtFrontend($this->site) !== $frontend) {
-                $path = '/etc/systemd/system/'.SiteTemplates::nuxtUnit($this->site);
-                $previous = $this->files->read($path);
+            $this->files->nuxtFrontend($this->site);
+            $path = '/etc/systemd/system/'.SiteTemplates::nuxtUnit($this->site);
+            $previous = $this->files->read($path);
+            $service = SiteTemplates::nuxtService($this->site, $frontend);
+            if ($previous !== $service) {
                 $this->files->write($this->backup.'/nuxt.service', $previous, 0600);
-                $this->files->write($path, SiteTemplates::nuxtService($this->site, $frontend));
+                $this->files->write($path, $service);
                 try {
                     $this->commands->execute(['/usr/bin/systemd-analyze','verify',$path]);
                     $this->commands->execute(['/usr/bin/systemctl','daemon-reload']);

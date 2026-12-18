@@ -783,3 +783,13 @@ dry-run и создать remont.stepanovpavel.xyz. Создание и запу
 В make verify прошли 5/6 проверок. Единственный сбой PHPUnit — тест frontend
 проверял cwd также у test -x для npm и Node. Проверка cwd ограничена запусками
 npm и Node через runuser. Повторный make verify PHP_VERSION=8.4 ожидается.
+
+### 2026-12-19 — ACL сокета Nitro
+
+Разработчик подтвердил 6/6 для frontend. Первый deploy дошёл до HTTP 502:
+Nitro запущен, но mask::--- на server.sock блокирует www-data. Добавлен
+ExecStartPost от runtime UID с ожиданием сокета и установкой ACL. Следующий
+deploy обновляет точные прежние шаблоны unit. Добавлена проверка миграции.
+Новые проверки не запускались. Далее — восстановить ACL текущего сокета,
+проверить HTTP и согласовать sites.pending, выполнить make verify, обновить
+Site Manager и проверить повторный deploy и перезапуск перед HTTPS.

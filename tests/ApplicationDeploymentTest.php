@@ -218,6 +218,8 @@ final class ApplicationDeploymentTest extends TestCase
             self::assertSame('completed', $this->manager->handle($request + ['operation' => $operation])['status']);
         }
         $service = $this->manager->read('/etc/systemd/system/'.SiteTemplates::nuxtUnit($site));
+        self::assertStringContainsString('ExecStartPost=/usr/bin/timeout 20 ', $service);
+        self::assertStringContainsString('setfacl -m u:www-data:rw-,m::rw- '.SiteTemplates::nuxtSocket($site), $service);
         self::assertStringContainsString('WorkingDirectory='.$dir."\n", $service);
         self::assertStringContainsString('--env-file=../.env .output/server/index.mjs', $service);
         $calls = $this->commands->calls();
@@ -247,6 +249,7 @@ final class ApplicationDeploymentTest extends TestCase
         $unit = SiteTemplates::nuxtUnit($site);
         $file = $this->root.'/etc/systemd/system/'.$unit;
         $request = ['domain' => $site->domain];
+        file_put_contents($file, SiteTemplates::nuxtService($site, false, true));
         touch($this->root.'/var/www/example.test/package.json');
         mkdir($this->root.'/var/www/example.test/.output/server', 0755, true);
         foreach ([1,2] as $attempt) {
@@ -254,6 +257,8 @@ final class ApplicationDeploymentTest extends TestCase
             $calls = array_column($this->commands->calls(), 'argv');
             self::assertCount($attempt, array_keys($calls, ['/usr/bin/systemctl','enable','--now',$unit], true));
         }
+        self::assertSame(SiteTemplates::nuxtService($site), file_get_contents($file));
+        self::assertCount(1, array_keys($calls, ['/usr/bin/systemctl','daemon-reload'], true));
         self::assertContains(['/usr/sbin/runuser','-u','web','--','/usr/bin/npm','ci','--no-audit','--no-fund'], $calls);
         self::assertContains(['/usr/sbin/runuser','-u','web','--','/usr/bin/npm','run','build'], $calls);
         self::assertContains(['/usr/sbin/runuser','-u',$site->identity,'--','/usr/bin/node','--env-file=.env','--check','.output/server/index.mjs'], $calls);
