@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace SiteManager\Infrastructure;
 
-use SiteManager\Application\Provisioning\{CheckState,ExecutionResult,PlanCheck,PlanOperation,OperationType,ProvisioningPlan,SiteExecutor,SiteInfrastructure,SiteParameters,SitePlanner};
+use SiteManager\Application\Provisioning\{CheckState,ExecutionResult,PlanCheck,PlanOperation,OperationType,ProvisioningPlan,SiteExecutor,SiteInfrastructure,SiteParameters,SitePlanner,SiteTemplates};
 use Symfony\Component\Process\Process;
 
 class SiteManagementGateway implements SitePlanner, SiteExecutor
@@ -92,6 +92,9 @@ class SiteManagementGateway implements SitePlanner, SiteExecutor
         $operations[] = new PlanOperation(OperationType::Nginx, $p->nginx, ['configtest' => true,'reload' => true,'enabled_path' => $p->enabled]);
         if ($p->pool !== null) {
             $operations[] = new PlanOperation(OperationType::Fpm, $p->pool, ['configtest' => true,'reload' => true,'socket' => $p->socket]);
+        }
+        if ($site->driver === 'nuxt') {
+            $operations[] = new PlanOperation(OperationType::Nuxt, '/etc/systemd/system/'.SiteTemplates::nuxtUnit($site), ['start' => 'deploy']);
         }
         $operations[] = new PlanOperation(OperationType::Registry, $p->registry, $site->configuration()->registryData());
         return new ProvisioningPlan($p, $operations, [$check], ['Execution repeats preflight under flock. No Git, Composer, application code or SSL is executed.']);

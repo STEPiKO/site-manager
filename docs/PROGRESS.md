@@ -732,3 +732,40 @@ Python installer и Shell syntax — PASS; PHP-CS-Fixer — FAIL. В Inspector.p
 заменены табы на пробелы в блоке privileged configuration validation согласно
 diff линтера. Текст диагностики и поведение сохранены. Проверки агентом не
 запускались; следующий шаг — `make verify PHP_VERSION=8.4` у разработчика.
+
+## Форматирование проверки FPM pools (2026-12-10)
+
+В verify 20261210-003246-QsheAL пять проверок PASS; PHP-CS-Fixer указал только
+отступы нового блока инвентаризации FPM pools в SiteManager.php. Применён diff
+линтера: табы заменены пробелами без изменения логики пользователя. Проверки
+агентом не запускались. Следующий шаг: `make verify PHP_VERSION=8.4`.
+
+## Nuxt/Nitro для remont.stepanovpavel.xyz (2026-12-19)
+
+Локально добавлен драйвер nuxt без PHP-FPM. Создание готовит Nginx и unit,
+первый deploy запускает Nitro через отдельный Unix-сокет. Git и npm выполняет
+web, Node читает .env от runtime UID. Использованы прежние registry, helper,
+lock, backup, SSL и healthcheck. Добавлены тесты мастера, lifecycle, отката
+конфигурации и повторного deploy с подменёнными системными командами.
+
+Ограничения — npm с package-lock.json, системный Node с --env-file, Nitro
+node-server с NITRO_UNIX_SOCKET. Сборка в рабочем каталоге временно останавливает
+службу. При сбое проверить sites.pending и journal. Инструкция в разделе Nuxt
+документа APPLICATION_DEPLOYMENT.md. Проверки агентом не запускались, production
+не изменён. Следующий шаг разработчика — make verify PHP_VERSION=8.4 и проверка
+на Debian с реальным проектом, включая доступ Nginx к сокету, повторный deploy,
+отключение/включение и HTTPS. Нужны URL, ветка, package manager и engines проекта.
+
+## Nuxt — исправления после verify (2026-12-19)
+
+В запуске разработчика 20261219-011859-bJw8DQ четыре проверки прошли.
+Для PHPUnit добавлен отсутствующий каталог логов тестового сайта. Проверки
+безопасности путей сохранены. По замечанию PHPStan убрана избыточная проверка
+пути unit на null. Следующий шаг — повторить `make verify PHP_VERSION=8.4`.
+Агент проверки не запускал.
+
+Разработчик подтвердил 6/6 PASS после исправлений. На production подтверждены
+Node.js 24.24.0 и npm 11.21.3 в /usr/bin, поддержка --env-file. Следующий шаг —
+включить NuxtDriver.php в commit, обновить CLI штатным installer, проверить
+dry-run и создать remont.stepanovpavel.xyz. Создание и запуск Nitro пока не
+подтверждены. Сборка приложения и HTTPS проверяются отдельно.

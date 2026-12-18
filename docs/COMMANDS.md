@@ -78,7 +78,7 @@ site create example.com --driver=static --json
 site create --help
 ```
 
-Domain — optional argument синтаксиса, но обязателен для плана. Обязателен --driver=laravel|php|static; Laravel/PHP требуют --php. Пропущенные значения запрашиваются мастером только в интерактивном терминале. --json, --quiet, --no-interaction и non-TTY отключают вопросы; отсутствие обязательного значения — invalid input. Document root по умолчанию public; Laravel допускает только public. Static отвергает явно заданный --php. Все ограничения DomainName/SiteParameters сохраняются, Unicode/Punycode дают общую canonical identity.
+Domain — optional argument синтаксиса, но обязателен для плана. Обязателен --driver=laravel|php|static|nuxt; Laravel/PHP требуют --php. Пропущенные значения запрашиваются мастером только в интерактивном терминале. --json, --quiet, --no-interaction и non-TTY отключают вопросы; отсутствие обязательного значения — invalid input. Document root по умолчанию public; Laravel и Nuxt допускают только public. Static и Nuxt отвергают --php. Порядок запуска Nuxt описан в [Application Deployment](APPLICATION_DEPLOYMENT.md#nuxt). Все ограничения DomainName/SiteParameters сохраняются, Unicode/Punycode дают общую canonical identity.
 
 Мастер и completion предлагают только поддерживаемые 8.4/8.5, обнаруженные существующим PHP inventory с CLI и FPM binary. Если выбрать нечего, мастер завершается operational failure, ничего не устанавливает. Явно заданная поддерживаемая --php допускает построение плана даже при недоступном inventory; planner independently проверяет binaries, а missing/unavailable остаются unknown и блокируют readiness. Работающая FPM-служба не требуется для выбора установленного runtime.
 

@@ -65,6 +65,46 @@ final class SiteManagementTest extends TestCase
         self::assertFileDoesNotExist($this->root.'/var/lib/site-manager/sites.pending');
     }
 
+    public function testNuxtServiceLifecycleAndProxy(): void
+    {
+        mkdir($this->root.'/etc/systemd/system', 0755, true);
+        $site = new SiteParameters('nuxt.test', 'nuxt');
+        $unit = SiteTemplates::nuxtUnit($site);
+        $path = $this->root.'/etc/systemd/system/'.$unit;
+        $request = ['domain' => $site->domain];
+        self::assertSame('completed', $this->manager->handle($request + ['operation' => 'create','driver' => 'nuxt'])['status']);
+        self::assertNull($this->manager->registered($site->domain)->phpVersion);
+        $service = (string)file_get_contents($path);
+        self::assertStringContainsString('User='.$site->identity, $service);
+        self::assertStringContainsString('NITRO_UNIX_SOCKET='.SiteTemplates::nuxtSocket($site), $service);
+        self::assertStringContainsString('ExecStart=/usr/bin/node --env-file=.env .output/server/index.mjs', $service);
+        foreach ([false,true] as $tls) {
+            $config = SiteTemplates::nginx($site, $tls);
+            self::assertStringContainsString('proxy_pass http://unix:'.SiteTemplates::nuxtSocket($site).';', $config);
+            self::assertStringNotContainsString('fastcgi_pass', $config);
+        }
+        self::assertSame('completed', $this->manager->handle($request + ['operation' => 'disable'])['status']);
+        self::assertContains(['/usr/bin/systemctl','disable','--now',$unit], $this->commands->calls);
+        mkdir($this->root.'/var/www/nuxt.test/.output/server', 0755, true);
+        touch($this->root.'/var/www/nuxt.test/.output/server/index.mjs');
+        self::assertSame('completed', $this->manager->handle($request + ['operation' => 'enable'])['status']);
+        self::assertContains(['/usr/bin/systemctl','enable','--now',$unit], $this->commands->calls);
+        self::assertSame('completed', $this->manager->handle($request + ['operation' => 'remove','confirmed' => true])['status']);
+        self::assertFileDoesNotExist($path);
+    }
+
+    public function testNuxtConfigFailureRemovesNewUnitBeforeDeployment(): void
+    {
+        mkdir($this->root.'/etc/systemd/system', 0755, true);
+        $site = new SiteParameters('broken.test', 'nuxt');
+        $this->commands->fail = ['/usr/sbin/nginx','-t'];
+        $result = $this->manager->handle(['operation' => 'create','domain' => $site->domain,'driver' => 'nuxt']);
+        self::assertSame('rolled_back', $result['status']);
+        self::assertFileDoesNotExist($this->root.'/etc/systemd/system/'.SiteTemplates::nuxtUnit($site));
+        self::assertFileDoesNotExist($this->root.'/etc/site-manager/sites/broken.test.yaml');
+        self::assertNotContains(['/usr/bin/systemctl','enable','--now',SiteTemplates::nuxtUnit($site)], $this->commands->calls);
+    }
+
     public function testSecondSiteDoesNotNeedHostApprovalOrBaselineRefresh(): void
     {
         self::assertSame('completed', $this->manager->handle(['operation' => 'create','domain' => 'first.test','driver' => 'static'])['status']);
@@ -257,6 +297,9 @@ final class LifecycleCommands extends SiteCommandRunner
         if ($argv === $this->fail) {
             $this->fail = null;
             throw new \RuntimeException('Injected system command failure');
+        }
+        if ($argv[0] === '/usr/bin/systemctl' && in_array('--property=LoadState', $argv, true)) {
+            return 'not-found';
         }
         if ($argv[0] === '/usr/sbin/useradd') {
             $this->identities[] = $argv[array_key_last($argv)];

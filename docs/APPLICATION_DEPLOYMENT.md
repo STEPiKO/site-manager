@@ -58,6 +58,56 @@ allkeys-lfu policy, 6380 — noeviction/AOF; утилита не перенас�
 принудительно выставить remote permissions через SSH. Private key создаётся от web
 в `/var/www/web/.ssh/site-manager-IDENTITY/`, вне source/registry.
 
+## Nuxt
+
+Драйвер `nuxt` поддерживает SSR и API [Nitro node-server](https://nitro.build/deploy/runtimes/node).
+На сервере нужен совместимый с проектом системный Node.js с флагом `--env-file`
+и npm в /usr/bin. Установку пакетов администратор выполняет отдельно. Репозиторий
+должен содержать package.json со скриптом build и package-lock.json в корне.
+Проверить версию по engines проекта, наличие ресурсов для сборки и поддержку
+NITRO_UNIX_SOCKET. Сборка выполняется от web, которому доверены все исходники.
+Нужен проверенный проект. Приватные значения не включать в NUXT_PUBLIC_*.
+
+После обновления Site Manager штатным installer выполнить от web на Debian.
+Заменить URL и ветку на реальные. При ошибке остановиться.
+
+```bash
+sudo -v
+D=remont.stepanovpavel.xyz
+/usr/bin/node --version
+/usr/bin/npm --version
+site create "$D" --driver=nuxt --dry-run
+site create "$D" --driver=nuxt --no-interaction
+site git setup "$D" --repository=git@github.com:OWNER/REPO.git --branch=main
+# Добавить показанный публичный ключ в репозиторий только для чтения.
+# Проверить ключ Git-хоста в /etc/ssh/ssh_known_hosts.
+site git pull "$D"
+# При необходимости заполнить NUXT_* через site env edit "$D".
+site deploy "$D" --health-path=/
+site env check "$D"
+curl --noproxy '*' --resolve "$D:80:127.0.0.1" -fsS -o /dev/null -w '%{http_code}\n' "http://$D/"
+site dns check "$D" --address=45.86.180.41
+# После проверки A/AAAA и доступности HTTP извне
+site ssl issue "$D" --address=45.86.180.41
+curl -fsS -o /dev/null -w '%{http_code}\n' "https://$D/"
+```
+
+Создание устанавливает unit без запуска до первой сборки. Nginx проксирует запросы
+на Unix-сокет из /run, до старта возможен 502. Для обновлений достаточно `site deploy`
+с доменом. После Git pull утилита останавливает службу на время npm ci и npm run build.
+Флаг --frontend не нужен. При ошибке служба может остаться остановленной, проверить
+sites.pending и резервную копию. Автоматического отката приложения нет.
+Node запускает .output/server/index.mjs с .env от runtime UID, лимит памяти 512 МБ.
+Изменение env перезапускает активный процесс. Для значений времени сборки повторить deploy.
+`site disable` останавливает службу, `site enable` запускает имеющуюся сборку,
+`site remove` снимает unit. Диагностика по имени unit из результата deploy.
+
+```bash
+UNIT=site-manager-sm_$(printf %s "$D" | sha256sum | cut -c1-24)-nuxt.service
+systemctl show "$UNIT" -p ActiveState -p User -p MainPID
+sudo journalctl -u "$UNIT" -n 40 --no-pager
+```
+
 ## Laravel и два Redis connections
 
 Существующий проект должен поддерживать Redis ACL username/password и два соединения.

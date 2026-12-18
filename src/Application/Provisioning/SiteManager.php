@@ -137,6 +137,18 @@ final class SiteManager
                 $this->vacant($path);
             }
         }
+        if ($site->driver === 'nuxt') {
+            $unit = SiteTemplates::nuxtUnit($site);
+            $this->vacant('/etc/systemd/system/'.$unit);
+            if (trim($this->commands->run(['/usr/bin/systemctl','show','--property=LoadState','--value',$unit], [0,4])) !== 'not-found') {
+                throw new \RuntimeException('Nuxt service name is already in use');
+            }
+            $this->vacant(dirname(SiteTemplates::nuxtSocket($site)));
+            foreach (['/usr/bin/node','/usr/bin/npm'] as $binary) {
+                $this->commands->run(['/usr/bin/test','-x',$binary]);
+            }
+            $this->commands->run(['/usr/sbin/runuser','-u','web','--','/usr/bin/node','--env-file=/dev/null','--version']);
+        }
         $this->commands->run(['/usr/bin/systemctl','is-active','--quiet','nginx']);
         foreach (['/var/www','/var/lib/sites','/var/log/sites','/etc/site-manager/sites','/etc/nginx/sites-available','/etc/nginx/sites-enabled'] as $directory) {
             $this->trusted($directory, true);
@@ -275,9 +287,16 @@ final class SiteManager
         return $site;
     }
 
-    private function assertManaged(SiteParameters $site, bool $enabled): void
+    public function assertManaged(SiteParameters $site, bool $enabled): void
     {
         $p = new SiteInfrastructure($site);
+        if ($site->driver === 'nuxt') {
+            $unit = '/etc/systemd/system/'.SiteTemplates::nuxtUnit($site);
+            $this->trusted($unit);
+            if ($this->read($unit) !== SiteTemplates::nuxtService($site)) {
+                throw new \RuntimeException('Foreign or modified Nuxt service');
+            }
+        }
         foreach ([$p->nginx => SiteTemplates::nginx($site, \SiteManager\Application\Deployment\ApplicationDeployment::hasTls($this, $site))] + ($p->pool === null ? [] : [$p->pool => SiteTemplates::fpm($site)]) as $path => $expected) {
             $this->trusted($path);
             if ($this->read($path) !== $expected) {
@@ -308,7 +327,10 @@ final class SiteManager
         $this->backups = [];
         $this->versions = array_values(array_unique(array_filter([$site->phpVersion,$before?->phpVersion])));
         $this->reloadAttempted = false;
-        foreach (array_unique(array_filter([$p->nginx,$p->pool,$old?->pool,$p->registry])) as $path) {
+        $unit = $site->driver === 'nuxt' ? SiteTemplates::nuxtUnit($site) : null;
+        $unitPath = $unit === null ? null : '/etc/systemd/system/'.$unit;
+        $wasEnabled = $unit !== null && $before !== null && trim($this->commands->run(['/usr/bin/systemctl','is-enabled',$unit], [0,1])) === 'enabled';
+        foreach (array_unique(array_filter([$p->nginx,$p->pool,$old?->pool,$p->registry,$unitPath])) as $path) {
             $this->safeOptionalFile($path);
             $content = $this->exists($path) ? $this->read($path) : null;
             $this->backups[$path] = $content;
@@ -323,6 +345,11 @@ final class SiteManager
         try {
             if ($before === null) {
                 $this->createResources($site);
+                if ($unitPath !== null) {
+                    $this->write($unitPath, SiteTemplates::nuxtService($site));
+                    $this->commands->run(['/usr/bin/systemd-analyze','verify',$unitPath]);
+                    $this->commands->run(['/usr/bin/systemctl','daemon-reload']);
+                }
             }
             if ($operation === 'remove') {
                 $this->unlink($p->enabled);
@@ -344,6 +371,17 @@ final class SiteManager
                 }
             }
             $this->configtest();
+            if ($unit !== null && $before !== null) {
+                if (!$enabled) {
+                    $this->commands->run(['/usr/bin/systemctl','disable','--now',$unit]);
+                    if ($operation === 'remove') {
+                        $this->unlink($unitPath);
+                        $this->commands->run(['/usr/bin/systemctl','daemon-reload']);
+                    }
+                } elseif ($operation === 'enable' && $this->exists($p->source.'/.output/server/index.mjs')) {
+                    $this->commands->run(['/usr/bin/systemctl','enable','--now',$unit]);
+                }
+            }
             $this->reloadAttempted = true;
             $this->reload();
             if ($operation === 'remove') {
@@ -362,6 +400,12 @@ final class SiteManager
                     }
                 }
                 $this->unlink($p->enabled);
+                if ($unit !== null) {
+                    $this->commands->run(['/usr/bin/systemctl','daemon-reload']);
+                    if ($before !== null) {
+                        $this->commands->run(['/usr/bin/systemctl',$wasEnabled ? 'enable' : 'disable','--now',$unit]);
+                    }
+                }
                 if (is_string($oldLink) && !symlink($oldLink, $this->path($p->enabled))) {
                     throw new \RuntimeException('Cannot restore enabled link');
                 }

@@ -29,9 +29,9 @@ final class SiteCreateCommand extends Command
     {
         $this->setDescription('Create site infrastructure using the trusted Debian helper')
             ->addArgument('domain', InputArgument::OPTIONAL, 'Domain in Unicode or Punycode')
-            ->addOption('driver', null, InputOption::VALUE_REQUIRED, 'Application driver: laravel, php or static')
+            ->addOption('driver', null, InputOption::VALUE_REQUIRED, 'Application driver: laravel, php, static or nuxt')
             ->addOption('php', null, InputOption::VALUE_REQUIRED, 'PHP version; installed inventory supplies interactive choices')
-            ->addOption('document-root', null, InputOption::VALUE_REQUIRED, 'Relative public subdirectory (default: public; Laravel: public only)')
+            ->addOption('document-root', null, InputOption::VALUE_REQUIRED, 'Relative public subdirectory (default: public; Laravel/Nuxt: public only)')
             ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Plan only; never execute site mutations')
             ->addOption('json', null, InputOption::VALUE_NONE, 'Output JSON only; never prompt')
             ->setHelp(<<<'HELP'
@@ -44,10 +44,11 @@ Examples:
   site create пример.рф --driver=laravel --php=8.5 --dry-run
   site create example.com --driver=php --php=8.4 --document-root=web --no-interaction
   site create example.com --driver=static --json
+  site create example.com --driver=nuxt --dry-run
 
 Domain and driver are required. PHP drivers also require --php. Missing values are
 requested only in an interactive terminal. --json, --quiet, --no-interaction and
-non-TTY input never prompt. Static rejects --php. Explicit supported PHP versions
+non-TTY input never prompt. Static and Nuxt reject --php. Explicit supported PHP versions
 are checked by the planner; inaccessible or missing runtimes block readiness.
 READY describes preconditions only, never executed changes. Exit codes:
 0 ready dry-run/completed execution, 1 blocked/execution gate/operational failure, 2 invalid input.
@@ -171,7 +172,7 @@ HELP);
         if ($input->mustSuggestOptionValuesFor('document-root')) {
             $suggestions->suggestValue('public');
         }
-        if ($input->mustSuggestOptionValuesFor('php') && $input->getOption('driver') !== 'static') {
+        if ($input->mustSuggestOptionValuesFor('php') && !in_array($input->getOption('driver'), ['static','nuxt'], true)) {
             $suggestions->suggestValues($this->phpChoices());
         }
     }

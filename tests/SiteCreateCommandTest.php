@@ -65,7 +65,7 @@ final class SiteCreateCommandTest extends TestCase
     public function testMissingAndInvalidOptionsNeverPlan(): void
     {
         $cases = [[], ['domain' => 'example.com'], ['domain' => 'example.com','--driver' => 'laravel'],
-            ['domain' => 'example.com','--driver' => 'wordpress'], ['domain' => 'example.com','--driver' => 'static','--php' => '8.4'],
+            ['domain' => 'example.com','--driver' => 'nuxt','--php' => '8.5'], ['domain' => 'example.com','--driver' => 'wordpress'], ['domain' => 'example.com','--driver' => 'static','--php' => '8.4'],
             ['domain' => 'example.com','--driver' => 'php','--php' => '8.6'], ['domain' => 'example.com','--driver' => 'laravel','--php' => '8.5','--document-root' => 'web'],
             ['domain' => 'example.com','--driver' => 'static','--document-root' => '.'], ['domain' => 'example.com','--driver' => 'php','--php' => '8.4','--document-root' => '../secret'],
             ['domain' => 'example.com;id','--driver' => 'static']];
@@ -97,18 +97,18 @@ final class SiteCreateCommandTest extends TestCase
 
     public function testInteractiveWizardAndDriverDefaults(): void
     {
-        foreach (['laravel','php','static'] as $driver) {
+        foreach (['laravel','php','static','nuxt'] as $driver) {
             $planner = new FakeSitePlanner();
             $tester = $this->tester($planner, $this->inventory());
-            $tester->setInputs($driver === 'static' ? ['пример.рф','static'] : ['пример.рф',$driver,'8.5']);
+            $tester->setInputs(in_array($driver, ['static','nuxt'], true) ? ['пример.рф',$driver] : ['пример.рф',$driver,'8.5']);
             self::assertSame(1, $tester->execute([], ['interactive' => true,'decorated' => false]));
             self::assertCount(1, $planner->requests);
             self::assertSame($driver, $planner->requests[0]->driver);
-            self::assertSame($driver === 'static' ? null : '8.5', $planner->requests[0]->phpVersion);
+            self::assertSame(in_array($driver, ['static','nuxt'], true) ? null : '8.5', $planner->requests[0]->phpVersion);
             self::assertSame('public', $planner->requests[0]->documentRoot);
             self::assertStringContainsString('BLOCKED', $tester->getDisplay());
             self::assertStringContainsString('Read-only plan. No changes were made.', $tester->getDisplay());
-            if ($driver === 'static') {
+            if (in_array($driver, ['static','nuxt'], true)) {
                 self::assertStringNotContainsString('PHP version (installed', $tester->getDisplay());
             }
         }
@@ -345,7 +345,7 @@ final class SiteCreateCommandTest extends TestCase
     {
         $command = new SiteCreateCommand(new FakeSitePlanner(), $this->inventory());
         $tester = new CommandCompletionTester($command);
-        self::assertSame(['laravel','php','static'], $tester->complete(['--driver','']));
+        self::assertSame(['laravel','php','static','nuxt'], $tester->complete(['--driver','']));
         self::assertSame(['8.4','8.5'], $tester->complete(['--driver','php','--php','']));
         self::assertSame([], $tester->complete(['--driver','static','--php','']));
         self::assertSame(['public'], $tester->complete(['--document-root','']));

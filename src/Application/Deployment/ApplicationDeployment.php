@@ -66,7 +66,14 @@ final class ApplicationDeployment
         }
         $operation = (string)$request['operation'];
         if (($request['dry_run'] ?? false) === true) {
-            return $this->result('Dry run: '.$operation.' for '.$site->domain.'. No mutations or application commands executed.', ['operation' => $operation,'domain' => $site->domain,'php' => $site->phpVersion,'dry_run' => true]);
+            return $this->result('Dry run: '.$operation.' for '.$site->domain.'. No mutations or application commands executed.', ['operation' => $operation,'domain' => $site->domain,'php' => $site->phpVersion,'driver' => $site->driver,'dry_run' => true]);
+        }
+        if ($site->driver === 'nuxt' && !str_ends_with($operation, '.info')) {
+            $enabled = $this->files->registered($site->domain)->enabled;
+            $this->files->assertManaged($site, $enabled);
+            if ($operation === 'deploy' && !$enabled) {
+                throw new \RuntimeException('Enable the Nuxt site before deployment');
+            }
         }
         $readOnly = str_ends_with($operation, '.info') || str_ends_with($operation, '.status') || str_ends_with($operation, '.logs')
             || in_array($operation, ['dns.check','env.check'], true) || ($operation === 'env.edit' && !isset($request['content']));
@@ -126,7 +133,10 @@ final class ApplicationDeployment
             $this->commands->execute(['/usr/bin/test','-f','/usr/local/bin/composer']);
             $binaries[] = '/usr/bin/php'.$this->site->phpVersion;
         }
-        if ($operation === 'deploy' && ($request['frontend'] ?? false)) {
+        if ($operation === 'deploy' && $this->site->driver === 'nuxt') {
+            $binaries[] = '/usr/bin/node';
+            $binaries[] = '/usr/bin/npm';
+        } elseif ($operation === 'deploy' && ($request['frontend'] ?? false)) {
             $binaries[] = '/usr/bin/npm';
         }
         foreach ($binaries as $binary) {
@@ -526,6 +536,9 @@ final class ApplicationDeployment
 
     private function refreshConfiguration(): void
     {
+        if ($this->site->driver === 'nuxt') {
+            $this->commands->execute(['/usr/bin/systemctl','try-restart',SiteTemplates::nuxtUnit($this->site)]);
+        }
         if ($this->site->driver === 'laravel' && $this->files->exists($this->paths->source.'/vendor/autoload.php')) {
             $this->artisan(['config:cache']);
             $this->commands->execute(['/usr/bin/systemctl','reload','php'.$this->site->phpVersion.'-fpm']);
@@ -551,6 +564,10 @@ final class ApplicationDeployment
             return $this->result('Environment saved; contents withheld.');
         }
         $this->readEnvironment();
+        if ($this->site->driver === 'nuxt') {
+            $this->asUser($this->site->identity, ['/usr/bin/node','--env-file=.env','--check','.output/server/index.mjs']);
+            $this->commands->execute(['/usr/bin/systemctl','is-active','--quiet',SiteTemplates::nuxtUnit($this->site)]);
+        }
         if ($this->site->driver === 'laravel') {
             $secrets = $this->secrets();
             $expected = ['database' => ($this->state['db'] ?? false) ? $this->site->identity : null,
@@ -675,7 +692,7 @@ CODE;
     {
         $user = $this->site->identity;
         // Все рекурсивные операции выполняет web; symlinks не обходятся.
-        $prune = ['.git','storage','bootstrap/cache'];
+        $prune = $this->site->driver === 'nuxt' ? ['.git','node_modules','.nuxt'] : ['.git','storage','bootstrap/cache'];
         $expression = [];
         foreach ($prune as $index => $path) {
             if ($index > 0) {
@@ -723,8 +740,9 @@ CODE;
                 $this->commands->execute(['/usr/bin/systemctl','stop',$this->unitName($kind)]);
             }
         }
+        $nuxt = $this->site->driver === 'nuxt';
         $this->git('pull', []);
-        if ($this->readEnvironment() === '') {
+        if (!$nuxt && $this->readEnvironment() === '') {
             $example = $this->asUser('web', ['/usr/bin/php8.4','-r','if (is_file(".env.example") && !is_link(".env.example")) { if(filesize(".env.example")>65536) exit(2); echo file_get_contents(".env.example"); }']);
             $this->writeEnvironment($example);
         }
@@ -733,12 +751,23 @@ CODE;
             $this->asUser('web', ['/usr/bin/test','-f','composer.lock']);
             $this->asUser('web', ['/usr/bin/php'.$this->site->phpVersion,'/usr/local/bin/composer','install','--no-dev','--prefer-dist','--no-interaction','--optimize-autoloader'], timeout: 1200);
         }
-        if (($request['frontend'] ?? false) === true) {
+        if ($nuxt || ($request['frontend'] ?? false) === true) {
             $this->asUser('web', ['/usr/bin/test','-f','package-lock.json']);
+            if ($nuxt) {
+                $this->asUser('web', ['/usr/bin/test','-f','package.json']);
+                $this->commands->execute(['/usr/bin/systemctl','stop',SiteTemplates::nuxtUnit($this->site)]);
+            }
             $this->asUser('web', ['/usr/bin/npm','ci','--no-audit','--no-fund'], timeout: 1200);
-            $this->asUser('web', ['/usr/bin/npm','run','build'], timeout: 1200);
+            $this->asUser('web', ['/usr/bin/npm','run','build'], environment: $nuxt ? ['NITRO_PRESET' => 'node-server'] : [], timeout: 1200);
         }
         $this->permissions();
+        if ($nuxt) {
+            $this->files->sourcePath($this->paths->source.'/.output/server');
+            $this->asUser($this->site->identity, ['/usr/bin/test','!','-L','.output/server/index.mjs']);
+            $this->asUser($this->site->identity, ['/usr/bin/test','-f','.output/server/index.mjs']);
+            $this->asUser($this->site->identity, ['/usr/bin/node','--env-file=.env','--check','.output/server/index.mjs']);
+            $this->commands->execute(['/usr/bin/systemctl','enable','--now',SiteTemplates::nuxtUnit($this->site)]);
+        }
         if ($this->site->driver === 'laravel') {
             $env = $this->readEnvironment();
             $values = ['APP_ENV' => 'production','APP_DEBUG' => 'false','APP_URL' => (($this->state['ssl'] ?? false) ? 'https://' : 'http://').$this->site->domain];
@@ -766,7 +795,13 @@ CODE;
         $tls = ($this->state['ssl'] ?? false) === true;
         $port = $tls ? '443' : '80';
         $url = ($tls ? 'https://' : 'http://').$this->site->domain.($request['health_path'] ?? '/');
-        $this->commands->execute(['/usr/bin/curl','--noproxy','*','--fail','--silent','--show-error','--max-time','20','--resolve',$this->site->domain.':'.$port.':127.0.0.1','--output','/dev/null',$url]);
+        $retry = $nuxt ? ['--retry','8','--retry-delay','1','--retry-max-time','20','--retry-connrefused'] : [];
+        $this->commands->execute(['/usr/bin/curl', ...$retry,'--noproxy','*','--fail','--silent','--show-error','--max-time','20','--resolve',$this->site->domain.':'.$port.':127.0.0.1','--output','/dev/null',$url]);
+        if ($nuxt) {
+            $this->commands->execute(['/usr/bin/systemctl','is-active','--quiet',SiteTemplates::nuxtUnit($this->site)]);
+            $this->commands->execute(['/usr/sbin/runuser','-u','www-data','--','/usr/bin/test','-S',SiteTemplates::nuxtSocket($this->site)]);
+            return $this->result('Nuxt build, service startup and HTTP healthcheck completed.', ['unit' => SiteTemplates::nuxtUnit($this->site)]);
+        }
         return $this->result('Deployment and HTTP healthcheck completed. Flat working copy; migrations are not automatically reversible.');
     }
 

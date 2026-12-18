@@ -237,7 +237,7 @@ final class ResultRenderer
                 $this->section($output, 'Step '.$operation['sequence'].' parameters');
                 $settings = [];
                 foreach ($operation['settings'] as $key => $value) {
-                    $settings[] = [$key,is_array($value) ? implode(', ', $value) : ($value ?? ($site['driver'] === 'static' && in_array($key, ['php','php_version'], true) ? 'not applicable' : null))];
+                    $settings[] = [$key,is_array($value) ? implode(', ', $value) : ($value ?? (in_array($site['driver'], ['static','nuxt'], true) && in_array($key, ['php','php_version'], true) ? 'not applicable' : null))];
                 }
                 if ($settings !== []) {
                     $this->table($output, ['Property','Value'], $settings, true);

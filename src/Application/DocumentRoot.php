@@ -8,7 +8,7 @@ final class DocumentRoot
 {
     public static function validate(string $root, string $driver): void
     {
-        if (!preg_match('~^[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*$~D', $root) || strlen($root) > 120 || ($driver === 'laravel' && $root !== 'public')) {
+        if (!preg_match('~^[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*$~D', $root) || strlen($root) > 120 || (in_array($driver, ['laravel','nuxt'], true) && $root !== 'public')) {
             throw new \InvalidArgumentException('Invalid document root');
         }
         foreach (explode('/', strtolower($root)) as $part) {

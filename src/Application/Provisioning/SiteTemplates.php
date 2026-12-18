@@ -10,7 +10,7 @@ final class SiteTemplates
     {
         $p = new SiteInfrastructure($site);
         $lines = ['# Site Manager: '.$site->domain, 'server {', '    listen 80;', '    server_name '.$site->domain.';', '    root '.$p->publicRoot.';',
-            '    disable_symlinks on;', '    index '.($site->driver === 'static' ? 'index.html;' : 'index.php index.html;'),
+            '    disable_symlinks on;', '    index '.($site->phpVersion === null ? 'index.html;' : 'index.php index.html;'),
             '    access_log '.$p->logs.'/access.log;', '    error_log '.$p->logs.'/nginx-error.log;',
             '    location ~ /\\.(?!well-known(?:/|$)) { deny all; }', '    location ~* \\.(?:key|pem)$ { deny all; }'];
         if ($tls || $acme) {
@@ -22,7 +22,13 @@ final class SiteTemplates
             $lines[] = '    ssl_certificate_key /etc/letsencrypt/live/'.$site->domain.'/privkey.pem;';
             $lines[] = '    ssl_protocols TLSv1.2 TLSv1.3;';
         }
-        if ($site->driver === 'laravel') {
+        if ($site->driver === 'nuxt') {
+            $lines = [...$lines, '    location / {', '        proxy_http_version 1.1;',
+                '        proxy_set_header Host $host;', '        proxy_set_header X-Forwarded-Host $host;',
+                '        proxy_set_header X-Forwarded-Proto $scheme;', '        proxy_set_header X-Forwarded-For $remote_addr;',
+                '        proxy_set_header X-Real-IP $remote_addr;', '        proxy_set_header Connection "";',
+                '        proxy_pass http://unix:'.self::nuxtSocket($site).';', '    }'];
+        } elseif ($site->driver === 'laravel') {
             $lines = [...$lines, '    location / { try_files $uri $uri/ /index.php?$query_string; }', '    location = /index.php {',
                 '        include /etc/nginx/fastcgi_params;', '        fastcgi_param SCRIPT_FILENAME '.$p->publicRoot.'/index.php;', '        fastcgi_pass unix:'.$p->socket.';', '    }'];
         } elseif ($site->driver === 'php') {
@@ -38,6 +44,31 @@ final class SiteTemplates
                 ."    location / { return 301 https://".$site->domain."\$request_uri; }\n}\n";
         }
         return $config;
+    }
+
+    public static function nuxtSocket(SiteParameters $site): string
+    {
+        return '/run/site-manager-'.$site->identity.'-nuxt/server.sock';
+    }
+
+    public static function nuxtUnit(SiteParameters $site): string
+    {
+        return 'site-manager-'.$site->identity.'-nuxt.service';
+    }
+
+    public static function nuxtService(SiteParameters $site): string
+    {
+        $p = new SiteInfrastructure($site);
+        $socket = self::nuxtSocket($site);
+        return implode("\n", ['# Site Manager: '.$site->domain,'[Unit]','Description=Nuxt '.$site->domain,
+            'After=network.target','[Service]','Type=exec','User='.$site->identity,'Group='.$site->identity,
+            'WorkingDirectory='.$p->source,'RuntimeDirectory='.basename(dirname($socket)),'RuntimeDirectoryMode=0710',
+            'Environment=NODE_ENV=production NITRO_HOST=127.0.0.1 NITRO_UNIX_SOCKET='.$socket,
+            'ExecStartPre=/usr/bin/setfacl -m u:www-data:--x,d:u::rwx,d:u:www-data:rw-,d:g::---,d:o::--- '.dirname($socket),
+            'ExecStart=/usr/bin/node --env-file=.env .output/server/index.mjs',
+            'Restart=on-failure','RestartSec=3','NoNewPrivileges=true','PrivateTmp=true','ProtectSystem=strict',
+            'ProtectHome=true','ReadWritePaths='.$p->runtime,'UMask=0077','MemoryMax=512M','TasksMax=128',
+            'StandardOutput=journal','StandardError=journal','[Install]','WantedBy=multi-user.target','']);
     }
 
     public static function fpm(SiteParameters $site): string

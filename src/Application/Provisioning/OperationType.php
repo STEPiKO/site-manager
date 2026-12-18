@@ -11,5 +11,6 @@ enum OperationType: string
     case Access = 'access';
     case Nginx = 'nginx';
     case Fpm = 'fpm';
+    case Nuxt = 'nuxt';
     case Registry = 'registry';
 }

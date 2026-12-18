@@ -24,7 +24,7 @@ final class ApplicationDeploymentTest extends TestCase
         mkdir($this->root, 0700);
         $this->site = new SiteParameters('example.test', 'laravel', '8.4');
         foreach (['/var/lib/site-manager','/etc/ssh','/var/www/example.test/storage','/var/www/example.test/bootstrap/cache','/var/www/example.test/public','/var/lib/sites/example.test','/etc/site-manager/sites',
-            '/etc/nginx/sites-available','/etc/nginx/sites-enabled','/etc/systemd/system','/etc/letsencrypt/renewal-hooks/deploy'] as $directory) {
+            '/var/log/sites/example.test','/etc/nginx/sites-available','/etc/nginx/sites-enabled','/etc/systemd/system','/etc/letsencrypt/renewal-hooks/deploy'] as $directory) {
             if (!is_dir($this->root.$directory)) {
                 mkdir($this->root.$directory, 0755, true);
             }
@@ -193,6 +193,34 @@ final class ApplicationDeploymentTest extends TestCase
         self::assertTrue($artisan);
     }
 
+    public function testNuxtDeployBuildsAsWebAndRunsAsSiteUser(): void
+    {
+        $site = new SiteParameters('example.test', 'nuxt');
+        $unit = SiteTemplates::nuxtUnit($site);
+        $file = $this->root.'/etc/systemd/system/'.$unit;
+        file_put_contents($file, SiteTemplates::nuxtService($site));
+        file_put_contents($this->root.'/etc/site-manager/sites/example.test.yaml', $site->configuration()->toYaml());
+        file_put_contents($this->root.'/etc/nginx/sites-available/example.test.conf', SiteTemplates::nginx($site));
+        mkdir($this->root.'/var/www/example.test/.output/server', 0755, true);
+        $request = ['domain' => $site->domain];
+        self::assertSame('completed', $this->manager->handle($request + ['operation' => 'git.setup','repository' => 'git@host:project.git'])['status']);
+        foreach ([1,2] as $attempt) {
+            self::assertSame('completed', $this->manager->handle($request + ['operation' => 'deploy'])['status']);
+            $calls = array_column($this->commands->calls(), 'argv');
+            self::assertCount($attempt, array_keys($calls, ['/usr/bin/systemctl','enable','--now',$unit], true));
+        }
+        self::assertContains(['/usr/sbin/runuser','-u','web','--','/usr/bin/npm','ci','--no-audit','--no-fund'], $calls);
+        self::assertContains(['/usr/sbin/runuser','-u','web','--','/usr/bin/npm','run','build'], $calls);
+        self::assertContains(['/usr/sbin/runuser','-u',$site->identity,'--','/usr/bin/node','--env-file=.env','--check','.output/server/index.mjs'], $calls);
+        foreach ($calls as $argv) {
+            self::assertNotContains('artisan', $argv);
+            self::assertNotContains('/usr/local/bin/composer', $argv);
+        }
+        file_put_contents($file, 'foreign unit');
+        $this->expectExceptionMessage('Foreign or modified Nuxt service');
+        $this->manager->handle($request + ['operation' => 'deploy']);
+    }
+
     public function testRepositoryTrackingSecretsIsRejectedBeforeCheckout(): void
     {
         $this->manager->handle(['operation' => 'git.setup','domain' => 'example.test','repository' => 'git@example.org:owner/project.git']);
@@ -301,6 +329,9 @@ final class ApplicationCommands extends SiteCommandRunner
 
     public function run(array $argv, array $allowed = [0]): string
     {
+        if ($argv[0] === '/usr/bin/getent') {
+            return $argv[2].':x:'.posix_geteuid().':'.posix_getegid().':User:/tmp:/usr/sbin/nologin';
+        }
         return '';
     }
 

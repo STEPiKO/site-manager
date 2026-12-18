@@ -25,11 +25,11 @@ final readonly class SiteConfiguration
         if (isset($data['domain']) && is_string($data['domain'])) {
             $data['domain'] = (new DomainName($data['domain']))->ascii;
         }
-        if (array_diff(array_keys($data), ['domain','driver','php_version','enabled','document_root']) !== [] || ($data['domain'] ?? null) !== $domain || !in_array($data['driver'] ?? null, ['laravel','php','static','symfony','wordpress','spa','reverse-proxy'], true) || !is_bool($data['enabled'] ?? null)) {
+        if (array_diff(array_keys($data), ['domain','driver','php_version','enabled','document_root']) !== [] || ($data['domain'] ?? null) !== $domain || !in_array($data['driver'] ?? null, ['laravel','php','static','nuxt','symfony','wordpress','spa','reverse-proxy'], true) || !is_bool($data['enabled'] ?? null)) {
             throw new \InvalidArgumentException('Invalid site configuration');
         }
         $version = $data['php_version'] ?? null;
-        if (($version !== null && (!is_string($version) || !preg_match('/^8\.[4-9]$/D', $version))) || (in_array($data['driver'], ['laravel','php','symfony','wordpress'], true) && $version === null)) {
+        if (($data['driver'] === 'nuxt' && $version !== null) || ($version !== null && (!is_string($version) || !preg_match('/^8\.[4-9]$/D', $version))) || (in_array($data['driver'], ['laravel','php','symfony','wordpress'], true) && $version === null)) {
             throw new \InvalidArgumentException('Invalid PHP version');
         }
         if (array_key_exists('document_root', $data) && !is_string($data['document_root'])) {

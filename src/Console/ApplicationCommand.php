@@ -99,7 +99,12 @@ final class ApplicationCommand extends Command
             if ((in_array($operation, ['db.remove','db.import','redis.clear','redis.remove','ssl.remove'], true)
                 || ($operation === 'deploy' && !($request['skip_migrations'] ?? false))) && !$request['dry_run']) {
                 $confirmation = $input->getOption('confirm');
-                if ($confirmation === null && $this->canPrompt($input, $output)) {
+                $prompt = $confirmation === null && $this->canPrompt($input, $output);
+                if ($prompt && $operation === 'deploy') {
+                    $plan = $this->gateway->request(array_replace($request, ['dry_run' => true]));
+                    $prompt = ($plan['data']['driver'] ?? null) === 'laravel';
+                }
+                if ($prompt) {
                     $confirmation = (new SymfonyStyle($input, $output))->ask('Type the domain to confirm '.$operation.' (data may be destroyed)');
                 }
                 $request['confirmed'] = is_string($confirmation) && (new DomainName($confirmation))->ascii === $domain->ascii;
