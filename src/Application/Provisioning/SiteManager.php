@@ -287,15 +287,22 @@ final class SiteManager
         return $site;
     }
 
+    public function nuxtFrontend(SiteParameters $site): bool
+    {
+        $unit = '/etc/systemd/system/'.SiteTemplates::nuxtUnit($site);
+        $this->trusted($unit);
+        return match ($this->read($unit)) {
+            SiteTemplates::nuxtService($site) => false,
+            SiteTemplates::nuxtService($site, true) => true,
+            default => throw new \RuntimeException('Foreign or modified Nuxt service'),
+        };
+    }
+
     public function assertManaged(SiteParameters $site, bool $enabled): void
     {
         $p = new SiteInfrastructure($site);
         if ($site->driver === 'nuxt') {
-            $unit = '/etc/systemd/system/'.SiteTemplates::nuxtUnit($site);
-            $this->trusted($unit);
-            if ($this->read($unit) !== SiteTemplates::nuxtService($site)) {
-                throw new \RuntimeException('Foreign or modified Nuxt service');
-            }
+            $this->nuxtFrontend($site);
         }
         foreach ([$p->nginx => SiteTemplates::nginx($site, \SiteManager\Application\Deployment\ApplicationDeployment::hasTls($this, $site))] + ($p->pool === null ? [] : [$p->pool => SiteTemplates::fpm($site)]) as $path => $expected) {
             $this->trusted($path);
@@ -378,7 +385,7 @@ final class SiteManager
                         $this->unlink($unitPath);
                         $this->commands->run(['/usr/bin/systemctl','daemon-reload']);
                     }
-                } elseif ($operation === 'enable' && $this->exists($p->source.'/.output/server/index.mjs')) {
+                } elseif ($operation === 'enable' && $this->exists($p->source.($this->nuxtFrontend($site) ? '/frontend' : '').'/.output/server/index.mjs')) {
                     $this->commands->run(['/usr/bin/systemctl','enable','--now',$unit]);
                 }
             }

@@ -769,3 +769,17 @@ Node.js 24.24.0 и npm 11.21.3 в /usr/bin, поддержка --env-file. Сл�
 включить NuxtDriver.php в commit, обновить CLI штатным installer, проверить
 dry-run и создать remont.stepanovpavel.xyz. Создание и запуск Nitro пока не
 подтверждены. Сборка приложения и HTTPS проверяются отдельно.
+
+### 2026-12-19 — Nuxt в frontend/
+
+На production подтверждены создание remont.stepanovpavel.xyz, DNS и Git pull
+(dc89c41). В корне нет package.json. Добавлен выбор frontend/ при отсутствии
+корневого package.json, обновление существующего unit при deploy и тесты
+повторной сборки и отказа при симлинке. Git и .env остаются в корне.
+Проверки изменения агент не запускал. Далее — make verify PHP_VERSION=8.4,
+проверка frontend/package-lock.json и scripts.build, обновление Site Manager,
+первый deploy и проверка HTTP перед HTTPS.
+
+В make verify прошли 5/6 проверок. Единственный сбой PHPUnit — тест frontend
+проверял cwd также у test -x для npm и Node. Проверка cwd ограничена запусками
+npm и Node через runuser. Повторный make verify PHP_VERSION=8.4 ожидается.

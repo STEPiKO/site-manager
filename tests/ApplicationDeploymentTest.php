@@ -193,7 +193,7 @@ final class ApplicationDeploymentTest extends TestCase
         self::assertTrue($artisan);
     }
 
-    public function testNuxtDeployBuildsAsWebAndRunsAsSiteUser(): void
+    private function prepareNuxt(): SiteParameters
     {
         $site = new SiteParameters('example.test', 'nuxt');
         $unit = SiteTemplates::nuxtUnit($site);
@@ -201,9 +201,54 @@ final class ApplicationDeploymentTest extends TestCase
         file_put_contents($file, SiteTemplates::nuxtService($site));
         file_put_contents($this->root.'/etc/site-manager/sites/example.test.yaml', $site->configuration()->toYaml());
         file_put_contents($this->root.'/etc/nginx/sites-available/example.test.conf', SiteTemplates::nginx($site));
-        mkdir($this->root.'/var/www/example.test/.output/server', 0755, true);
         $request = ['domain' => $site->domain];
         self::assertSame('completed', $this->manager->handle($request + ['operation' => 'git.setup','repository' => 'git@host:project.git'])['status']);
+        return $site;
+    }
+
+    public function testNuxtFrontendUsesRootEnvironmentAndUpdatesExistingServiceOnce(): void
+    {
+        $site = $this->prepareNuxt();
+        $request = ['domain' => $site->domain];
+        $dir = '/var/www/example.test/frontend';
+        mkdir($this->root.$dir.'/.output/server', 0755, true);
+        touch($this->root.$dir.'/package.json');
+        touch($this->root.$dir.'/package-lock.json');
+        foreach (['deploy','env.check','deploy'] as $operation) {
+            self::assertSame('completed', $this->manager->handle($request + ['operation' => $operation])['status']);
+        }
+        $service = $this->manager->read('/etc/systemd/system/'.SiteTemplates::nuxtUnit($site));
+        self::assertStringContainsString('WorkingDirectory='.$dir."\n", $service);
+        self::assertStringContainsString('--env-file=../.env .output/server/index.mjs', $service);
+        $calls = $this->commands->calls();
+        foreach ($calls as $call) {
+            if ($call['argv'][0] === '/usr/sbin/runuser' && in_array($call['argv'][4] ?? null, ['/usr/bin/npm','/usr/bin/node'], true)) {
+                self::assertSame($dir, $call['cwd']);
+            }
+        }
+        $argv = array_column($calls, 'argv');
+        self::assertContains(['/usr/sbin/runuser','-u','web','--','/usr/bin/npm','run','build','--','--dotenv','../.env'], $argv);
+        self::assertContains(['/usr/sbin/runuser','-u',$site->identity,'--','/usr/bin/node','--env-file=../.env','--check','.output/server/index.mjs'], $argv);
+        self::assertCount(1, array_keys($argv, ['/usr/bin/systemctl','daemon-reload'], true));
+    }
+
+    public function testNuxtRejectsLinkedFrontendBeforeStoppingService(): void
+    {
+        $site = $this->prepareNuxt();
+        symlink('public', $this->root.'/var/www/example.test/frontend');
+        $result = $this->manager->handle(['domain' => $site->domain,'operation' => 'deploy']);
+        self::assertSame('recovery_required', $result['status']);
+        self::assertNotContains(['/usr/bin/systemctl','stop',SiteTemplates::nuxtUnit($site)], array_column($this->commands->calls(), 'argv'));
+    }
+
+    public function testNuxtDeployBuildsAsWebAndRunsAsSiteUser(): void
+    {
+        $site = $this->prepareNuxt();
+        $unit = SiteTemplates::nuxtUnit($site);
+        $file = $this->root.'/etc/systemd/system/'.$unit;
+        $request = ['domain' => $site->domain];
+        touch($this->root.'/var/www/example.test/package.json');
+        mkdir($this->root.'/var/www/example.test/.output/server', 0755, true);
         foreach ([1,2] as $attempt) {
             self::assertSame('completed', $this->manager->handle($request + ['operation' => 'deploy'])['status']);
             $calls = array_column($this->commands->calls(), 'argv');
@@ -312,7 +357,7 @@ final class ApplicationDeploymentTest extends TestCase
 
 final class ApplicationCommands extends SiteCommandRunner
 {
-    /** @var list<array{argv:list<string>,input:string,environment:array<string,string>}> */
+    /** @var list<array{argv:list<string>,input:string,cwd:?string,environment:array<string,string>}> */
     private array $recorded = [];
     public string $environment = '';
     public string $tracked = 'public/index.php';
@@ -321,7 +366,7 @@ final class ApplicationCommands extends SiteCommandRunner
     /** @var list<string> */
     public array $scanKeys = [];
 
-    /** @return list<array{argv:list<string>,input:string,environment:array<string,string>}> */
+    /** @return list<array{argv:list<string>,input:string,cwd:?string,environment:array<string,string>}> */
     public function calls(): array
     {
         return $this->recorded;
@@ -337,7 +382,7 @@ final class ApplicationCommands extends SiteCommandRunner
 
     public function execute(array $argv, string $input = '', array $environment = [], ?string $cwd = null, int $timeout = 300, array $allowed = [0]): string
     {
-        $this->recorded[] = ['argv' => $argv,'input' => $input,'environment' => $environment];
+        $this->recorded[] = ['argv' => $argv,'input' => $input,'cwd' => $cwd,'environment' => $environment];
         if ($argv[0] === '/usr/bin/mariadb') {
             if (str_contains($input, 'CREATE DATABASE')) {
                 if ($this->failMutations) {

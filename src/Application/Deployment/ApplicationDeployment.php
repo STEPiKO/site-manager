@@ -268,14 +268,15 @@ final class ApplicationDeployment
      * @param list<string> $argv
      * @param array<string,string> $environment
      */
-    private function asUser(string $user, array $argv, string $input = '', array $environment = [], int $timeout = 300): string
+    private function asUser(string $user, array $argv, string $input = '', array $environment = [], int $timeout = 300, bool $frontend = false): string
     {
-        $this->files->sourcePath($this->paths->source);
+        $cwd = $this->paths->source.($frontend ? '/frontend' : '');
+        $this->files->sourcePath($cwd);
         return $this->commands->execute(
             ['/usr/sbin/runuser','-u',$user,'--', ...$argv],
             $input,
             array_replace(['HOME' => $user === 'web' ? '/var/www/web' : $this->paths->runtime,'PATH' => ($this->site->phpVersion === null ? '' : '/var/lib/site-manager/php-bin/'.$this->site->phpVersion.':').'/usr/local/bin:/usr/bin:/bin'], $environment),
-            $this->paths->source,
+            $cwd,
             $timeout
         );
     }
@@ -565,7 +566,7 @@ final class ApplicationDeployment
         }
         $this->readEnvironment();
         if ($this->site->driver === 'nuxt') {
-            $this->asUser($this->site->identity, ['/usr/bin/node','--env-file=.env','--check','.output/server/index.mjs']);
+            $this->checkNuxt($this->files->nuxtFrontend($this->site));
             $this->commands->execute(['/usr/bin/systemctl','is-active','--quiet',SiteTemplates::nuxtUnit($this->site)]);
         }
         if ($this->site->driver === 'laravel') {
@@ -670,6 +671,9 @@ CODE;
         $this->gitCommand(['fetch','--prune','origin',$branch]);
         $tracked = $this->gitCommand(['ls-tree','-r','--name-only','FETCH_HEAD']);
         foreach (explode("\n", trim($tracked)) as $file) {
+            if ($this->site->driver === 'nuxt' && str_starts_with($file, 'frontend/')) {
+                $file = substr($file, 9);
+            }
             if ($file === '.env' || (str_starts_with($file, '.env.') && $file !== '.env.example')) {
                 throw new \RuntimeException('Repository tracks an environment secret file');
             }
@@ -688,11 +692,21 @@ CODE;
         return $this->result('Git working copy updated with fast-forward policy.', ['commit' => trim($this->gitCommand(['rev-parse','HEAD']))]);
     }
 
+    private function checkNuxt(bool $frontend): void
+    {
+        $this->files->sourcePath($this->paths->source.($frontend ? '/frontend' : '').'/.output/server');
+        $entry = '.output/server/index.mjs';
+        $user = $this->site->identity;
+        $this->asUser($user, ['/usr/bin/test','!','-L',$entry], frontend: $frontend);
+        $this->asUser($user, ['/usr/bin/test','-f',$entry], frontend: $frontend);
+        $this->asUser($user, ['/usr/bin/node',$frontend ? '--env-file=../.env' : '--env-file=.env','--check',$entry], frontend: $frontend);
+    }
+
     private function permissions(): void
     {
         $user = $this->site->identity;
         // Все рекурсивные операции выполняет web; symlinks не обходятся.
-        $prune = $this->site->driver === 'nuxt' ? ['.git','node_modules','.nuxt'] : ['.git','storage','bootstrap/cache'];
+        $prune = $this->site->driver === 'nuxt' ? ['.git','node_modules','.nuxt','frontend/node_modules','frontend/.nuxt'] : ['.git','storage','bootstrap/cache'];
         $expression = [];
         foreach ($prune as $index => $path) {
             if ($index > 0) {
@@ -751,21 +765,38 @@ CODE;
             $this->asUser('web', ['/usr/bin/test','-f','composer.lock']);
             $this->asUser('web', ['/usr/bin/php'.$this->site->phpVersion,'/usr/local/bin/composer','install','--no-dev','--prefer-dist','--no-interaction','--optimize-autoloader'], timeout: 1200);
         }
+        $frontend = $nuxt && !$this->files->exists($this->paths->source.'/package.json');
         if ($nuxt || ($request['frontend'] ?? false) === true) {
-            $this->asUser('web', ['/usr/bin/test','-f','package-lock.json']);
             if ($nuxt) {
-                $this->asUser('web', ['/usr/bin/test','-f','package.json']);
+                foreach (['package.json','package-lock.json'] as $manifest) {
+                    $this->asUser('web', ['/usr/bin/test','!','-L',$manifest], frontend: $frontend);
+                    $this->asUser('web', ['/usr/bin/test','-f',$manifest], frontend: $frontend);
+                }
                 $this->commands->execute(['/usr/bin/systemctl','stop',SiteTemplates::nuxtUnit($this->site)]);
+            } else {
+                $this->asUser('web', ['/usr/bin/test','-f','package-lock.json']);
             }
-            $this->asUser('web', ['/usr/bin/npm','ci','--no-audit','--no-fund'], timeout: 1200);
-            $this->asUser('web', ['/usr/bin/npm','run','build'], environment: $nuxt ? ['NITRO_PRESET' => 'node-server'] : [], timeout: 1200);
+            $this->asUser('web', ['/usr/bin/npm','ci','--no-audit','--no-fund'], timeout: 1200, frontend: $frontend);
+            $build = $frontend ? ['--','--dotenv','../.env'] : [];
+            $this->asUser('web', ['/usr/bin/npm','run','build', ...$build], environment: $nuxt ? ['NITRO_PRESET' => 'node-server'] : [], timeout: 1200, frontend: $frontend);
         }
         $this->permissions();
         if ($nuxt) {
-            $this->files->sourcePath($this->paths->source.'/.output/server');
-            $this->asUser($this->site->identity, ['/usr/bin/test','!','-L','.output/server/index.mjs']);
-            $this->asUser($this->site->identity, ['/usr/bin/test','-f','.output/server/index.mjs']);
-            $this->asUser($this->site->identity, ['/usr/bin/node','--env-file=.env','--check','.output/server/index.mjs']);
+            $this->checkNuxt($frontend);
+            if ($this->files->nuxtFrontend($this->site) !== $frontend) {
+                $path = '/etc/systemd/system/'.SiteTemplates::nuxtUnit($this->site);
+                $previous = $this->files->read($path);
+                $this->files->write($this->backup.'/nuxt.service', $previous, 0600);
+                $this->files->write($path, SiteTemplates::nuxtService($this->site, $frontend));
+                try {
+                    $this->commands->execute(['/usr/bin/systemd-analyze','verify',$path]);
+                    $this->commands->execute(['/usr/bin/systemctl','daemon-reload']);
+                } catch (\Throwable $error) {
+                    $this->files->write($path, $previous);
+                    $this->commands->execute(['/usr/bin/systemctl','daemon-reload']);
+                    throw $error;
+                }
+            }
             $this->commands->execute(['/usr/bin/systemctl','enable','--now',SiteTemplates::nuxtUnit($this->site)]);
         }
         if ($this->site->driver === 'laravel') {
